@@ -53,6 +53,25 @@
   transform: rotate(45deg);
 }
 
+.custom-nav-action {
+  position: absolute;
+  right: 24rpx;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 72rpx;
+  height: 72rpx;
+  border-radius: 24rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #3b4e68;
+  font-size: 44rpx;
+  line-height: 1;
+  background: rgba(247, 250, 255, 0.75);
+  border: 2rpx solid rgba(255, 255, 255, 0.8);
+  box-sizing: border-box;
+}
+
 .stats-shell {
   min-height: 100vh;
   background:
@@ -214,6 +233,7 @@
 .hero-mini-row > view {
   flex: 1;
   min-width: 0;
+  text-align: center;
 }
 
 .mini-label {
@@ -231,6 +251,7 @@
   font-size: 28rpx;
   font-weight: 700;
   color: #334d6b;
+  text-align: center;
 }
 
 .mini-value.neg {
@@ -332,10 +353,6 @@
   margin-bottom: 14rpx;
 }
 
-.sub-head--expense {
-  margin-top: 20rpx;
-}
-
 .sub-head--summary {
   margin-top: 18rpx;
 }
@@ -391,6 +408,7 @@
 
 .expense-hero--main {
   position: relative;
+  margin-top: 8rpx;
 }
 
 .switch-pill--top-right {
@@ -402,6 +420,21 @@
 
 .expense-hero.compact {
   position: relative;
+  margin-top: 8rpx;
+}
+
+.expense-add-btn {
+  margin: 22rpx 0;
+  height: 84rpx;
+  border-radius: 24rpx;
+  background: #2f445d;
+  color: #fff;
+  font-size: 28rpx;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 10rpx 24rpx rgba(47, 68, 93, 0.18);
 }
 
 .hero-amount-row {
@@ -660,19 +693,22 @@
   gap: 14rpx;
   justify-content: flex-end;
   align-items: center;
-  color: #7990b2;
 }
-.entry-tools text {
-  width: 34rpx;
-  height: 34rpx;
+
+.entry-tool-btn {
+  width: 44rpx;
+  height: 44rpx;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 24rpx;
-  line-height: 1;
 }
-.entry-tools .danger { color:#ea5b77; }
-.edit-icon { display: inline-block; transform: scaleX(-1); }
+
+.entry-tool-icon {
+  width: 32rpx;
+  height: 32rpx;
+  display: block;
+}
+
 .entry-left { display: flex; align-items: center; gap: 16rpx; }
 .entry-icon {
   width: 84rpx;
@@ -1216,6 +1252,7 @@
 }
 .hero-main-copy {
   flex: 1;
+  padding-left: 10rpx;
 }
 .report-entry-card {
   margin-top: 24rpx;
@@ -1271,19 +1308,6 @@
   align-items: center;
   justify-content: center;
   gap: 8rpx;
-}
-.report-save-btn--bottom {
-  margin-top: 24rpx;
-  height: 88rpx;
-  border-radius: 24rpx;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 30rpx;
-  font-weight: 700;
-  background: linear-gradient(135deg, #efbddc, #b3c8ff);
-  color: #fff;
-  box-shadow: 0 16rpx 36rpx rgba(162, 161, 237, 0.18);
 }
 .report-shop-mark {
   width: 76rpx;

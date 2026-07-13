@@ -184,7 +184,7 @@ Page({
     ],
     currentView: "userList",
     // 用户商品筛选
-    userGoodsStatusOptions: ["全部状态", "已上架", "已下架", "已售出", "已结算"],
+    userGoodsStatusOptions: ["全部状态", "已上架", "已下架", "已售出"],
     userGoodsStatusIndex: 0,
     activeDropdown: null,
     filteredUserGoodsItems: [],
@@ -201,7 +201,8 @@ Page({
     multiSelect: false,
     selectedUserIds: [],
     allSelectableChecked: false,
-    keyword: "",
+    userListKeyword: "",
+    userGoodsKeyword: "",
     users: [],
     filteredUsers: [],
     currentUser: null,
@@ -275,7 +276,7 @@ Page({
     });
     const keyword = String(options.keyword || "").trim();
     if (keyword) {
-      this.setData({ keyword });
+      this.setData({ userListKeyword: keyword });
       this.applyRoleFilter();
     }
     this.setData(this.getViewCopy(this.data.currentView));
@@ -584,14 +585,18 @@ Page({
       const user = this.data.users.find((u) => u.id === userId) || null;
       this.setData({ currentUser: user });
     }
-    this.setData({
+    const nextData = {
       currentView: target,
       showRoleDropdown: false,
       showInactiveDropdown: false,
       isEditing: false,
       editingField: null,
       ...this.getViewCopy(target)
-    });
+    };
+    if (target === "userGoods" && this.data.currentView !== "userGoods" && this.data.currentView !== "userGoodsFilters") {
+      nextData.userGoodsKeyword = "";
+    }
+    this.setData(nextData);
 
     if (target === "userGoods") await this.loadUserGoodsForCurrentUser();
     if (target === "soldGoods") await this.loadSoldItemsForCurrentUser();
@@ -626,11 +631,8 @@ Page({
     const total = Number(product.totalQuantity || 0);
     const sold = Number(product.soldCount || 0);
     const settled = Number(product.settledCount || 0);
-    const remaining = total - sold;
+    const remaining = Math.max(0, total - sold - settled);
     if (remaining <= 0 && total > 0) {
-      if (settled > 0 && sold <= 0) {
-        return { key: "settled", label: "已结算", className: "goods-status-pill--settled" };
-      }
       return { key: "sold", label: "已售出", className: "goods-status-pill--sold" };
     }
     if (product.status === "up" || product.status === "down") {
@@ -658,7 +660,8 @@ Page({
       const statusMeta = this.getGoodsStatusMeta(p);
       const totalQuantity = Number(p.totalQuantity || 0);
       const soldCount = Number(p.soldCount || 0);
-      const remainQuantity = totalQuantity - soldCount;
+      const settledCount = Number(p.settledCount || 0);
+      const remainQuantity = totalQuantity - soldCount - settledCount;
       const coverImage = Array.isArray(p.images) ? (p.images[0] || "") : "";
       
       return {
@@ -1115,7 +1118,12 @@ Page({
   },
 
   onKeywordInput(event) {
-    this.setData({ keyword: event.detail.value || "" });
+    const nextValue = event.detail.value || "";
+    if (this.data.currentView === "userGoods" || this.data.currentView === "userGoodsFilters") {
+      this.setData({ userGoodsKeyword: nextValue });
+      return;
+    }
+    this.setData({ userListKeyword: nextValue });
   },
 
   handleSearch() {
@@ -1131,15 +1139,20 @@ Page({
   },
 
   clearKeyword() {
-    this.setData({
-      keyword: "",
-      showRoleDropdown: false,
-      showInactiveDropdown: false
-    });
     if (this.data.currentView === "userGoods" || this.data.currentView === "userGoodsFilters") {
+      this.setData({
+        userGoodsKeyword: "",
+        showRoleDropdown: false,
+        showInactiveDropdown: false
+      });
       this.applyUserGoodsFilter();
       return;
     }
+    this.setData({
+      userListKeyword: "",
+      showRoleDropdown: false,
+      showInactiveDropdown: false
+    });
     this.applyRoleFilter();
   },
 
@@ -2411,7 +2424,7 @@ Page({
   },
 
   applyRoleFilter() {
-    const { users, selectedRoleIndex, selectedInactiveIndex, keyword } = this.data;
+    const { users, selectedRoleIndex, selectedInactiveIndex, userListKeyword } = this.data;
     let filteredUsers = users;
     if (selectedRoleIndex === 1) filteredUsers = users.filter((u) => u.roleType === "consignment");
     if (selectedRoleIndex === 2) filteredUsers = users.filter((u) => u.roleType === "normal");
@@ -2419,7 +2432,7 @@ Page({
       const minDays = Number(String(this.data.inactiveOptions[selectedInactiveIndex] || "").replace(/\D/g, "")) || 0;
       filteredUsers = filteredUsers.filter((u) => Number(u.inactiveDays || 0) >= minDays);
     }
-    const q = keyword.trim();
+    const q = userListKeyword.trim();
     if (q) filteredUsers = filteredUsers.filter((u) => (u.name || "").includes(q) || (u.account || "").includes(q));
     filteredUsers = filteredUsers.map((u) => ({
       ...u,
@@ -2457,7 +2470,7 @@ Page({
   },
 
   applyUserGoodsFilter() {
-    const { userGoodsItems, userGoodsStatusIndex, keyword } = this.data;
+    const { userGoodsItems, userGoodsStatusIndex, userGoodsKeyword } = this.data;
     let filteredUserGoodsItems = userGoodsItems;
     
     if (userGoodsStatusIndex === 1) {
@@ -2466,11 +2479,9 @@ Page({
       filteredUserGoodsItems = userGoodsItems.filter((item) => item.statusKey === "down");
     } else if (userGoodsStatusIndex === 3) {
       filteredUserGoodsItems = userGoodsItems.filter((item) => item.statusKey === "sold");
-    } else if (userGoodsStatusIndex === 4) {
-      filteredUserGoodsItems = userGoodsItems.filter((item) => item.statusKey === "settled");
     }
 
-    const q = String(keyword || "").trim().toLowerCase();
+    const q = String(userGoodsKeyword || "").trim().toLowerCase();
     if (q) {
       filteredUserGoodsItems = filteredUserGoodsItems.filter((item) =>
         [item.title, item.ip, item.type, item.series, item.owner]

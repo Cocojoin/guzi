@@ -1,4 +1,4 @@
-<view class="management-shell {{currentView === 'userDetail' ? 'management-shell--detail' : ''}}">
+<view class="management-shell {{currentView === 'userDetail' || currentView === 'userGoods' || currentView === 'userGoodsFilters' ? 'management-shell--detail' : ''}}">
   <view class="custom-nav" style="height: {{contentPaddingTop}}px;">
     <view class="custom-nav-status" style="height: {{statusBarHeight}}px;"></view>
     <view class="custom-nav-title-box" style="height: {{navBarHeight}}px;">
@@ -6,7 +6,7 @@
       <view class="custom-nav-title">{{currentView === 'userList' || currentView === 'emptyUser' ? '用户管理' : (currentView === 'userGoods' || currentView === 'userGoodsFilters' ? '寄售商品' : (currentView === 'soldGoods' ? '待结算' : (currentView === 'settledList' ? '已结算' : '用户详情')))}}</view>
     </view>
   </view>
-  <view class="management-page {{currentView === 'userList' ? 'management-page--list-offset' : ''}} {{multiSelect ? 'management-page--with-bar' : ''}} {{currentView === 'userGoods' || currentView === 'userGoodsFilters' ? 'management-page--goods-compact' : ''}}" style="padding-top: {{contentPaddingTop + 12}}px;">
+  <view class="management-page {{currentView === 'userList' ? 'management-page--list-offset' : ''}} {{multiSelect ? 'management-page--with-bar' : ''}} {{currentView === 'userGoods' || currentView === 'userGoodsFilters' ? 'management-page--goods-compact' : ''}} {{currentView === 'settledDetail' ? 'management-page--settled-detail' : ''}}" style="padding-top: {{contentPaddingTop + 12}}px;">
     <view wx:if="{{currentView === 'userList' || currentView === 'emptyUser'}}" class="management-header management-header--compact">
       <view class="header-actions">
         <view class="header-search">
@@ -14,12 +14,12 @@
             class="header-search-input"
             placeholder="搜索"
             placeholder-class="header-search-placeholder"
-            value="{{keyword}}"
+            value="{{userListKeyword}}"
             bindinput="onKeywordInput"
             bindconfirm="handleSearch"
             confirm-type="search"
           />
-          <view wx:if="{{keyword}}" class="header-search-clear" bindtap="clearKeyword"></view>
+          <view wx:if="{{userListKeyword}}" class="header-search-clear" bindtap="clearKeyword"></view>
         </view>
         <view class="header-search-btn" bindtap="handleSearch">
           <view class="header-search-icon"></view>
@@ -237,12 +237,12 @@
               class="header-search-input"
               placeholder="搜索商品"
               placeholder-class="header-search-placeholder"
-              value="{{keyword}}"
+              value="{{userGoodsKeyword}}"
               bindinput="onKeywordInput"
               bindconfirm="handleSearch"
               confirm-type="search"
             />
-            <view wx:if="{{keyword}}" class="header-search-clear header-search-clear--text" bindtap="clearKeyword">×</view>
+            <view wx:if="{{userGoodsKeyword}}" class="header-search-clear header-search-clear--text" bindtap="clearKeyword">×</view>
             <view class="header-search-btn" bindtap="handleSearch">
               <view class="header-search-icon"></view>
             </view>

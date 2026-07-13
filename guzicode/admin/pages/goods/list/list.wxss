@@ -88,7 +88,7 @@ page {
   position: relative;
   box-sizing: border-box;
   flex: 0 0 22rpx;
-  transform: translateX(2rpx);
+  transform: translate(-2rpx, -2rpx);
 }
 
 .header-search-icon::after {

@@ -3,7 +3,9 @@ const PLATFORM_OPTIONS = ["拼多多", "淘宝/天猫", "小红书"];
 function getRemainingCount(product) {
   return Math.max(
     0,
-    Number(product.totalQuantity || 0) - Number(product.soldCount || 0)
+    Number(product.totalQuantity || 0)
+      - Number(product.soldCount || 0)
+      - Number(product.settledCount || 0)
   );
 }
 
@@ -102,7 +104,10 @@ function buildProductCard(product) {
   const qualityMeta = getQualityMeta(product.quality);
   const remainingCount = getRemainingCount(product);
   const totalQuantity = Math.max(0, Number(product.totalQuantity || 0));
-  const soldQuantity = Math.max(0, Number(product.soldCount || 0));
+  const soldQuantity = Math.max(
+    0,
+    Number(product.soldCount || 0) + Number(product.settledCount || 0)
+  );
   const soldProgressPercent = totalQuantity > 0
     ? Math.min(100, Math.max(0, (soldQuantity / totalQuantity) * 100))
     : 0;

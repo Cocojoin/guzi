@@ -52,7 +52,7 @@
       <view class="form-card">
         <view class="owner-row">
           <view class="owner-row-label">寄售用户</view>
-          <view class="owner-row-name">{{product.owner}}</view>
+          <view class="owner-row-name">{{ownerDisplayName || product.owner || '-'}}</view>
         </view>
         <view class="owner-row owner-row--sub">
           <view class="owner-row-label">抽成比例</view>

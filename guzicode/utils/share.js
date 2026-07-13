@@ -1,9 +1,10 @@
 const DEFAULT_SHARE_IMAGE = "/assets/logo.jpg";
+const DEFAULT_SHARE_PATH = "/auth/pages/login/login";
 
 function ensurePath(path) {
   const value = String(path || "").trim();
   if (!value) {
-    return "/user/pages/goods/list/list";
+    return DEFAULT_SHARE_PATH;
   }
   return value.startsWith("/") ? value : `/${value}`;
 }
@@ -34,7 +35,7 @@ function buildPath(path, query) {
 function buildShareAppMessage(config = {}) {
   return {
     title: config.title || "谷圈星社",
-    path: buildPath(config.path, config.query),
+    path: buildPath(DEFAULT_SHARE_PATH, config.query),
     imageUrl: config.imageUrl || DEFAULT_SHARE_IMAGE
   };
 }
@@ -59,6 +60,7 @@ function enableShareMenus() {
 
 module.exports = {
   DEFAULT_SHARE_IMAGE,
+  DEFAULT_SHARE_PATH,
   buildPath,
   buildShareAppMessage,
   buildShareTimeline,

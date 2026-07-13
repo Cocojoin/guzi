@@ -1,7 +1,7 @@
 {
   "pages": [
-    "admin/pages/goods/list/list",
     "auth/pages/login/login",
+    "admin/pages/goods/list/list",
     "auth/pages/register/register",
     "auth/pages/profile/profile",
     "user/pages/goods/list/list",

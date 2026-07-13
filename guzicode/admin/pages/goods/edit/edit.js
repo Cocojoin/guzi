@@ -5,6 +5,8 @@ const { addOperationLog, formatFailureContext } = require("../../../../utils/adm
 const { normalizeIpName } = require("../../../../utils/ipGroupsRepository");
 
 const TYPE_OPTIONS = ["小卡", "吧唧", "镭射票", "自定义"];
+const RECENT_OWNER_STORAGE_KEY = "admin_goods_upload_recent_owners";
+const RECENT_OWNER_LIMIT = 5;
 
 Page({
   data: {
@@ -29,8 +31,13 @@ Page({
     typeIndex: 0,
     ownerIndex: 0,
     ownerOptions: [],
+    ownerOptionList: [],
+    filteredOwnerOptions: [],
+    recentOwnerOptions: [],
     ownerUserMap: {},
-    ownerPickerOptions: ["请选择寄售用户"],
+    ownerSearchKeyword: "",
+    ownerPopupVisible: false,
+    pendingSelectedOwner: "",
     typeOptions: TYPE_OPTIONS,
     originalIp: "",
     submitting: false
@@ -45,32 +52,53 @@ Page({
     }
 
     try {
-      const product = await productsRepository.getProductById(productId);
+      const [product, consignmentUsers, allProducts] = await Promise.all([
+        productsRepository.getProductById(productId),
+        usersRepository.listConsignmentUsers(),
+        productsRepository.getAllProducts()
+      ]);
       if (!product) {
         wx.showToast({ title: "商品不存在", icon: "none" });
         wx.navigateBack();
         return;
       }
 
-      const consignmentUsers = await usersRepository.listConsignmentUsers();
-      const ownerOptions = Array.from(new Set(consignmentUsers.map((item) => item.nickname.trim()).filter(Boolean)));
+      const ownerStatsMap = this.buildOwnerStatsMap(allProducts);
+      const ownerOptionList = [];
       const ownerUserMap = {};
+      const ownerNameByUserId = {};
       consignmentUsers.forEach((item) => {
         const nickname = String(item.nickname || "").trim();
-        if (nickname) ownerUserMap[nickname] = item._id;
+        if (!nickname || ownerUserMap[nickname]) {
+          return;
+        }
+        ownerNameByUserId[String(item._id || "").trim()] = nickname;
+        ownerUserMap[nickname] = item._id;
+        ownerOptionList.push({
+          userId: item._id,
+          nickname,
+          avatarText: nickname.slice(0, 1).toUpperCase(),
+          activeCount: ownerStatsMap[item._id] || ownerStatsMap[nickname] || 0,
+          rateText: this.formatOwnerRate(item.platformRate)
+        });
       });
-      const ownerIndex = ownerOptions.indexOf(product.owner) + 1;
+      const ownerOptions = ownerOptionList.map((item) => item.nickname);
+      const owner = ownerNameByUserId[String(product.ownerUserId || "").trim()]
+        || String(product.owner || "").trim();
+      const ownerIndex = Math.max(0, ownerOptions.indexOf(owner));
       const typeIndex = TYPE_OPTIONS.indexOf(product.type) >= 0 ? TYPE_OPTIONS.indexOf(product.type) : 0;
 
       this.setData({
         ownerOptions,
+        ownerOptionList,
+        filteredOwnerOptions: ownerOptionList,
+        recentOwnerOptions: this.buildRecentOwnerOptions(ownerOptionList),
         ownerUserMap,
-        ownerPickerOptions: ["请选择寄售用户"].concat(ownerOptions),
         ownerIndex,
         typeIndex,
         form: {
           id: product.id,
-          owner: product.owner,
+          owner,
           role: product.role,
           series: product.series,
           ip: product.ip,
@@ -90,6 +118,71 @@ Page({
     } catch (error) {
       wx.showToast({ title: "加载失败，请重试", icon: "none" });
     }
+  },
+
+  buildOwnerStatsMap(products) {
+    const statsMap = {};
+    (products || []).forEach((item) => {
+      const remainingCount = Math.max(
+        0,
+        Number(item.totalQuantity || 0) - Number(item.soldCount || 0)
+      );
+      if (!remainingCount) {
+        return;
+      }
+      const userIdKey = String(item.ownerUserId || "").trim();
+      const nicknameKey = String(item.owner || "").trim();
+      if (userIdKey) {
+        statsMap[userIdKey] = (statsMap[userIdKey] || 0) + remainingCount;
+      }
+      if (nicknameKey) {
+        statsMap[nicknameKey] = (statsMap[nicknameKey] || 0) + remainingCount;
+      }
+    });
+    return statsMap;
+  },
+
+  formatOwnerRate(rate) {
+    const value = Number(rate);
+    if (!Number.isFinite(value) || value < 0) {
+      return "";
+    }
+    return `抽成 ${Math.round(value * 100)}%`;
+  },
+
+  getRecentOwnerIds() {
+    try {
+      const value = wx.getStorageSync(RECENT_OWNER_STORAGE_KEY);
+      return Array.isArray(value) ? value.map((item) => String(item || "").trim()).filter(Boolean) : [];
+    } catch (error) {
+      return [];
+    }
+  },
+
+  buildRecentOwnerOptions(ownerOptionList) {
+    const ownerMap = new Map((ownerOptionList || []).map((item) => [item.userId, item]));
+    return this.getRecentOwnerIds()
+      .map((userId) => ownerMap.get(userId))
+      .filter(Boolean)
+      .slice(0, RECENT_OWNER_LIMIT);
+  },
+
+  updateRecentOwners(userId) {
+    const normalizedUserId = String(userId || "").trim();
+    if (!normalizedUserId) {
+      return;
+    }
+    const nextRecentIds = [normalizedUserId]
+      .concat(this.getRecentOwnerIds().filter((item) => item !== normalizedUserId))
+      .slice(0, RECENT_OWNER_LIMIT);
+    try {
+      wx.setStorageSync(RECENT_OWNER_STORAGE_KEY, nextRecentIds);
+    } catch (error) {
+      return;
+    }
+    this.setData({
+      recentOwnerOptions: this.buildRecentOwnerOptions(this.data.ownerOptionList)
+    });
   },
 
   buildDirtySnapshot() {
@@ -137,14 +230,63 @@ Page({
     });
   },
 
-  onOwnerChange(event) {
-    const ownerIndex = Number(event.detail.value);
-    const owner = ownerIndex > 0 ? this.data.ownerPickerOptions[ownerIndex] : "";
+  openOwnerPopup() {
+    if (!this.data.ownerOptionList.length) {
+      wx.showToast({ title: "请先在用户管理中配置寄售用户", icon: "none" });
+      return;
+    }
     this.setData({
-      ownerIndex,
-      "form.owner": owner,
-      "errors.owner": ""
+      ownerPopupVisible: true,
+      ownerSearchKeyword: "",
+      filteredOwnerOptions: this.data.ownerOptionList,
+      recentOwnerOptions: this.buildRecentOwnerOptions(this.data.ownerOptionList),
+      pendingSelectedOwner: this.data.form.owner || this.data.pendingSelectedOwner || ""
     });
+  },
+
+  closeOwnerPopup() {
+    this.setData({
+      ownerPopupVisible: false,
+      ownerSearchKeyword: "",
+      filteredOwnerOptions: this.data.ownerOptionList,
+      pendingSelectedOwner: ""
+    });
+  },
+
+  onOwnerSearchInput(event) {
+    const keyword = String(event.detail.value || "").trim();
+    const filteredOwnerOptions = keyword
+      ? this.data.ownerOptionList.filter((item) => item.nickname.toLowerCase().includes(keyword.toLowerCase()))
+      : this.data.ownerOptionList;
+    this.setData({
+      ownerSearchKeyword: keyword,
+      filteredOwnerOptions
+    });
+  },
+
+  selectOwnerCandidate(event) {
+    const owner = String(event.currentTarget.dataset.owner || "").trim();
+    this.setData({ pendingSelectedOwner: owner });
+  },
+
+  confirmOwnerSelection() {
+    const owner = String(this.data.pendingSelectedOwner || "").trim();
+    if (!owner) {
+      wx.showToast({ title: "请选择寄售用户", icon: "none" });
+      return;
+    }
+    const ownerIndex = this.data.ownerOptions.indexOf(owner);
+    const ownerUserId = this.data.ownerUserMap[owner] || "";
+    this.setData({
+      ownerIndex: ownerIndex >= 0 ? ownerIndex : 0,
+      "form.owner": owner,
+      "errors.owner": "",
+      ownerPopupVisible: false,
+      ownerSearchKeyword: "",
+      filteredOwnerOptions: this.data.ownerOptionList,
+      pendingSelectedOwner: ""
+    });
+    this.updateRecentOwners(ownerUserId);
   },
 
   toggleDropdown(event) {

@@ -34,7 +34,7 @@ function clearSession() {
 
 function getHomePathByRole(role) {
   if (role === "admin") {
-    return "/admin/pages/goods/list/list";
+    return "/admin/pages/stats/stats";
   }
   return "/user/pages/goods/list/list";
 }

@@ -63,13 +63,14 @@ Page({
       }
 
       const productView = buildProductCard(product);
-      const ownerCommissionRateText = await this.getOwnerCommissionRateText(product);
+      const ownerPresentation = await this.getOwnerPresentation(product);
       this.setData({
         product,
         productView,
         typeLabel: product.type === "自定义" ? (product.customType || "自定义") : (product.type || "周边商品"),
         purchaseRecordLabel: product.purchaseRecord === "有" ? "有购买记录" : "无购买记录",
-        ownerCommissionRateText,
+        ownerDisplayName: ownerPresentation.displayName,
+        ownerCommissionRateText: ownerPresentation.rateText,
         logs: product.logs || []
       });
     } catch (error) {
@@ -80,7 +81,7 @@ Page({
     }
   },
 
-  async getOwnerCommissionRateText(product) {
+  async getOwnerPresentation(product) {
     try {
       const consignmentUsers = await usersRepository.listConsignmentUsers();
       const ownerId = String(product.ownerUserId || "").trim();
@@ -94,16 +95,16 @@ Page({
         ownerUser = consignmentUsers.find((item) => String(item.nickname || "").trim() === ownerName) || null;
       }
       if (!ownerUser) {
-        return "-";
+        return { displayName: ownerName || "-", rateText: "-" };
       }
 
       const rateFraction = getUserRateFraction(ownerUser);
-      if (!Number.isFinite(rateFraction)) {
-        return "-";
-      }
-      return formatRatePercent(rateFraction);
+      return {
+        displayName: String(ownerUser.nickname || "").trim() || ownerName || "-",
+        rateText: Number.isFinite(rateFraction) ? formatRatePercent(rateFraction) : "-"
+      };
     } catch (error) {
-      return "-";
+      return { displayName: String(product && product.owner || "").trim() || "-", rateText: "-" };
     }
   },
 
