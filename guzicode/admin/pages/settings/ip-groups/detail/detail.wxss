@@ -332,3 +332,4 @@ page {
   background: #ddeaf2;
   color: #94a3b8;
 }
+.status-pill--up{background:#f0e8ff!important;color:#6f32ef!important}.status-pill--sold{background:#e4f7e9!important;color:#20ad5d!important}.status-pill--settled{background:#ffe9ee!important;color:#ef3f5f!important}

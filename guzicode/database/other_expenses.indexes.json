@@ -1,0 +1,7 @@
+{
+  "collectionName": "other_expenses",
+  "indexes": [
+    { "name": "date_desc", "fields": [{ "field": "date", "order": "desc" }] },
+    { "name": "updatedAt_desc", "fields": [{ "field": "updatedAt", "order": "desc" }] }
+  ]
+}

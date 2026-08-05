@@ -192,7 +192,9 @@
 }
 
 .primary-btn {
-  margin-top: 36rpx;
+  display: flex;
+  width: 50%;
+  margin: 36rpx auto 0;
   height: 96rpx;
   line-height: 96rpx;
   border: 0;

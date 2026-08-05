@@ -1,10 +1,22 @@
-<view class="stats-shell">
-  <view class="custom-nav" style="height: {{contentPaddingTop}}px;">
+<page-meta page-style="{{(view === 'materialForm' || view === 'logisticsForm' || view === 'techServiceForm' || view === 'otherForm' || (view === 'expense' && filteredExpenseItems.length === 0)) ? 'overflow: hidden;' : ''}}"></page-meta>
+<view class="stats-shell {{view === 'expense' ? 'stats-shell--expense' : ''}} {{view === 'materialForm' || view === 'logisticsForm' || view === 'techServiceForm' || view === 'otherForm' ? 'stats-shell--expense-form' : ''}} {{view === 'expense' && filteredExpenseItems.length === 0 ? 'stats-shell--expense-empty' : ''}} {{view === 'income' || view === 'settledDetail' ? 'stats-shell--settlement' : ''}}">
+  <view class="custom-nav {{(view === 'dealCount' || view === 'dealRecords' || view === 'dealDay' || view === 'dealUser' || view === 'salesAmount' || view === 'salesRecords' || view === 'salesDay' || view === 'salesUser') ? 'custom-nav--sales-amount' : ''}} {{view === 'income' || view === 'settledDetail' ? 'custom-nav--settlement' : ''}}" style="height: {{contentPaddingTop}}px;">
     <view class="custom-nav-status" style="height: {{statusBarHeight}}px;"></view>
-    <view class="custom-nav-title-box {{(view === 'income' || view === 'settledDetail' || view === 'summary' || view === 'monthReport' || view === 'expense' || view === 'material' || view === 'logistics' || view === 'techService' || view === 'materialForm' || view === 'logisticsForm' || view === 'techServiceForm') ? 'custom-nav-title-box--with-back' : ''}}" style="height: {{navBarHeight}}px;">
-      <block wx:if="{{view === 'income'}}">
+    <view class="custom-nav-title-box {{(view !== 'home') ? 'custom-nav-title-box--with-back' : ''}}" style="height: {{navBarHeight}}px;">
+      <block wx:if="{{view === 'dealCount' || view === 'dealRecords' || view === 'dealDay' || view === 'dealUser' || view === 'salesAmount' || view === 'salesRecords' || view === 'salesDay' || view === 'salesUser'}}">
+        <view class="custom-nav-back" bindtap="goBackSales"></view>
+        <view wx:if="{{view === 'dealCount'}}" class="custom-nav-title">成交件数</view>
+        <view wx:elif="{{view === 'dealRecords'}}" class="custom-nav-title">每日成交记录</view>
+        <view wx:elif="{{view === 'dealDay'}}" class="custom-nav-title">成交详情</view>
+        <view wx:elif="{{view === 'dealUser'}}" class="custom-nav-title">用户成交详情</view>
+        <view wx:elif="{{view === 'salesAmount'}}" class="custom-nav-title">销售金额</view>
+        <view wx:elif="{{view === 'salesRecords'}}" class="custom-nav-title">销售记录</view>
+        <view wx:elif="{{view === 'salesDay'}}" class="custom-nav-title">{{selectedSalesDay.dateLabel}}成交详情</view>
+        <view wx:else class="custom-nav-title">{{selectedSalesUser.name}}成交详情</view>
+      </block>
+      <block wx:elif="{{view === 'income'}}">
         <view class="custom-nav-back" bindtap="goBackHome"></view>
-        <view class="custom-nav-title">收入明细</view>
+        <view class="custom-nav-title">结算记录</view>
       </block>
       <block wx:elif="{{view === 'settledDetail'}}">
         <view class="custom-nav-back" bindtap="goBackFromSettledDetail"></view>
@@ -37,14 +49,14 @@
         <view class="custom-nav-title">技术服务支出</view>
         <view class="custom-nav-action" bindtap="openExpenseCreateForm" data-type="techService">+</view>
       </block>
-      <block wx:elif="{{view === 'materialForm' || view === 'logisticsForm' || view === 'techServiceForm'}}">
-        <view class="custom-nav-back" bindtap="goView" data-view="{{view === 'materialForm' ? 'material' : (view === 'logisticsForm' ? 'logistics' : 'techService')}}"></view>
-        <view class="custom-nav-title">{{view === 'materialForm' ? (expenseFormMode === 'edit' ? '编辑材料支出' : '新增材料支出') : (view === 'logisticsForm' ? (expenseFormMode === 'edit' ? '编辑物流支出' : '新增物流支出') : (expenseFormMode === 'edit' ? '编辑技术服务支出' : '新增技术服务支出'))}}</view>
+      <block wx:elif="{{view === 'materialForm' || view === 'logisticsForm' || view === 'techServiceForm' || view === 'otherForm'}}">
+        <view class="custom-nav-back" bindtap="goView" data-view="expense"></view>
+        <view class="custom-nav-title">{{expenseFormMode === 'edit' ? '编辑支出' : '添加支出'}}</view>
       </block>
       <view wx:else class="custom-nav-title">数据统计</view>
     </view>
   </view>
-  <view class="stats-page" style="padding-top: {{contentPaddingTop + 12}}px;">
+  <view class="stats-page {{view === 'expense' ? 'stats-page--expense' : ''}} {{view === 'materialForm' || view === 'logisticsForm' || view === 'techServiceForm' || view === 'otherForm' ? 'stats-page--expense-form' : ''}} {{view === 'expense' && filteredExpenseItems.length === 0 ? 'stats-page--expense-empty' : ''}} {{view === 'dealCount' ? 'stats-page--deal-count' : ((view === 'dealRecords' || view === 'dealDay' || view === 'dealUser') ? 'stats-page--deal-drill' : (view === 'salesAmount' ? 'stats-page--sales-amount' : (view === 'salesRecords' ? 'stats-page--sales-records' : (view === 'salesDay' ? 'stats-page--sales-day' : (view === 'salesUser' ? 'stats-page--sales-user' : '')))))}}" style="padding-top: {{contentPaddingTop + 12}}px;">
     <view wx:if="{{statsLoading && !statsLoaded}}" class="stats-loading-card">
       <view class="stats-loading-title">统计加载中</view>
       <view class="stats-loading-subtitle">正在同步商品、结算和支出数据</view>
@@ -52,50 +64,90 @@
     <view wx:if="{{statsLoading && statsLoaded}}" class="stats-refresh-tip">刷新中…</view>
 
     <block wx:if="{{statsLoaded && view === 'home'}}">
-      <view class="hero-card hero-card--revamp" bindtap="goView" data-view="summary">
-        <view class="hero-control-row" catchtap="noop">
-          <view class="switch-pill switch-pill--hero">
-            <view class="switch-thumb {{statMode === 'all' ? 'switch-thumb--right' : ''}}"></view>
-            <view class="switch-item {{statMode === 'month' ? 'active' : ''}}" data-mode="month" bindtap="switchMode">本月</view>
-            <view class="switch-item {{statMode === 'all' ? 'active' : ''}}" data-mode="all" bindtap="switchMode">累计</view>
-          </view>
-          <view class="month-btn month-btn--revamp" bindtap="toggleMonthPanel">{{statMode === 'all' ? '全部' : selectedMonth}}</view>
+      <view class="stats-filter-row">
+        <view class="stats-segment">
+          <view class="stats-segment-item {{statMode === 'month' ? 'active' : ''}}" data-mode="month" bindtap="switchMode">本月</view>
+          <view class="stats-segment-item {{statMode === 'all' ? 'active' : ''}}" data-mode="all" bindtap="switchMode">累计</view>
         </view>
-        <view class="hero-main-row">
-          <view class="hero-main-copy">
-            <view class="hero-title">{{heroTitle}}</view>
-            <view class="hero-amount {{heroAmountClass}}">{{heroAmountDisplay}}</view>
-          </view>
+        <view wx:if="{{statMode === 'month'}}" class="stats-month-chip" bindtap="toggleMonthPanel"><text>{{selectedMonth}}</text><text class="stats-month-arrow">⌄</text></view>
+      </view>
+
+      <view class="stats-income-card">
+        <view class="stats-card-title-row"><text>{{heroTitle}}</text></view>
+        <view class="stats-income-main">
+          <view><view class="stats-income-amount {{heroAmountClass}}">{{heroAmountDisplay}}</view><view wx:if="{{statMode === 'month'}}" class="stats-trend {{heroTrendClass}}">{{heroTrendText}}</view></view>
+          <image class="stats-hero-art" src="/assets/stats-images/income-hero.png" mode="aspectFit" />
         </view>
-        <view class="hero-divider"></view>
-        <view class="hero-mini-row">
-          <view><text class="mini-label">抽成收益</text><text class="mini-value">{{commissionIncome}}</text></view>
-          <view><text class="mini-label">差价收益</text><text class="mini-value">{{spreadIncome}}</text></view>
-          <view><text class="mini-label">总支出</text><text class="mini-value neg">{{totalExpense}}</text></view>
+        <view class="stats-income-divider"></view>
+        <view class="stats-income-metrics">
+          <view><text>抽成收益</text><text>{{commissionIncome}}</text></view>
+          <view><text>差价收益</text><text>{{spreadIncome}}</text></view>
+          <view><text>费用支出</text><text class="negative">{{totalExpense}}</text></view>
         </view>
       </view>
 
-      <view class="count-grid">
-        <view class="count-item"><view class="count-num">{{totalCount}}</view><view class="count-label">总商品</view></view>
-        <view class="count-item"><view class="count-num">{{upCount}}</view><view class="count-label">在售</view></view>
-        <view class="count-item"><view class="count-num">{{soldCount}}</view><view class="count-label">已出售</view></view>
+      <view class="stats-pending-card {{pendingDisabled ? 'stats-pending-card--disabled' : ''}}" bindtap="startSettlement" hover-class="stats-pending-card--pressed" hover-stay-time="80">
+        <image class="stats-calendar-art" src="/assets/stats-images/settlement-calendar.png" mode="aspectFit" />
+        <view class="stats-card-title-row"><text>待结算金额</text></view>
+        <view class="stats-pending-amount">{{pendingAmount}}</view>
+        <view class="stats-pending-bottom"><text>{{pendingUserCount}}位用户 · {{pendingGoodsCount}}件商品</text></view>
       </view>
 
-      <view class="report-entry-card" bindtap="openMonthReport">
-        <view class="report-entry-icon">⇪</view>
-        <view class="report-entry-main">
-          <view class="report-entry-title">生成寄售月报</view>
-          <view class="report-entry-sub">一键生成宣传海报 · 保存分享拉新</view>
-        </view>
-        <view class="report-entry-arrow">›</view>
+      <view class="stats-report-entry" bindtap="openReportEntry">
+        <image src="/assets/stats-images/month-report.png" mode="aspectFit" />
+        <view><text>生成月报</text><text>一键生成本月经营报告，保存分享更便捷</text></view>
+        <text>›</text>
       </view>
 
-      <view class="money-grid money-grid--revamp">
-        <view class="money-item" bindtap="goView" data-view="income"><view class="money-title">销售额</view><view class="money-value">{{salesGross}}</view></view>
-        <view class="money-item" bindtap="goView" data-view="income"><view class="money-title">实际销售额</view><view class="money-value">{{actualSale}}</view></view>
-        <view class="money-item" bindtap="goView" data-view="income"><view class="money-title">结算金额</view><view class="money-value">{{settleIncome}}</view></view>
-        <view class="money-item" bindtap="goView" data-view="expense"><view class="money-title">费用支出</view><view class="money-value neg">{{totalExpense}}</view></view>
+      <view class="stats-sales-card">
+        <view class="stats-sales-head"><text>销售数据</text></view>
+        <view class="stats-sales-row" bindtap="openSalesAmount"><view class="stats-row-icon purple">▥</view><view class="stats-row-copy"><text>销售金额</text><text>{{statMode === 'all' ? '累计' : '本月'}}实际销售总金额</text></view><view class="stats-row-value"><text>{{actualSale}}</text><text wx:if="{{statMode === 'month'}}" class="{{salesTrendClass}}">{{salesTrendText}}</text></view><text class="stats-chevron">›</text></view>
+        <view class="stats-sales-row" bindtap="openDealCount"><view class="stats-row-icon blue">▣</view><view class="stats-row-copy"><text>成交件数</text><text>{{statMode === 'all' ? '累计' : '本月'}}成交商品总件数</text></view><view class="stats-row-value"><text>{{settledGoodsCount}}件</text><text wx:if="{{statMode === 'month'}}" class="{{goodsTrendClass}}">{{goodsTrendText}}</text></view><text class="stats-chevron">›</text></view>
+        <view class="stats-sales-row" bindtap="goView" data-view="income"><view class="stats-row-icon orange">▤</view><view class="stats-row-copy"><text>结算金额</text><text>{{statMode === 'all' ? '累计' : '本月'}}已结算总金额</text></view><view class="stats-row-value"><text>{{settleIncome}}</text><text wx:if="{{statMode === 'month'}}" class="{{settlementTrendClass}}">{{settlementTrendText}}</text></view><text class="stats-chevron">›</text></view>
+        <view class="stats-sales-row" bindtap="goView" data-view="expense"><view class="stats-row-icon green">♙</view><view class="stats-row-copy"><text>费用支出</text><text>{{statMode === 'all' ? '累计' : '本月'}}各项费用总支出</text></view><view class="stats-row-value"><text>{{totalExpense}}</text><text wx:if="{{statMode === 'month'}}" class="{{expenseTrendClass}}">{{expenseTrendText}}</text></view><text class="stats-chevron">›</text></view>
       </view>
+    </block>
+
+    <block wx:if="{{statsLoaded && view === 'dealCount'}}">
+      <view class="deal-hero">
+        <view><text class="deal-label">成交总件数</text><view class="deal-total">{{dealCountTotal}}<text>件</text></view><text class="deal-trend {{dealCountTrendClass}}">{{dealCountTrendText}}</text></view>
+        <view class="deal-hero-right"><picker mode="date" value="{{dealCountAnchorDate}}" end="{{dealCountMaxDate}}" bindchange="onDealCountDateChange"><view class="deal-range-picker">{{dealCountRangeText}} <text class="deal-range-arrow">⌄</text></view></picker><view class="deal-line-chart"><view class="deal-line-area" style="clip-path:polygon({{dealChartClipPath}})"></view><view wx:for="{{dealChartSegments}}" wx:key="key" class="deal-line-segment" style="left:{{item.x}}rpx;top:{{item.y}}rpx;width:{{item.width + 1}}rpx;transform:rotate({{item.angle}}deg)"></view><view class="deal-line-dot" style="left:{{dealChartLastPoint.x - 6}}rpx;top:{{dealChartLastPoint.y - 6}}rpx"></view></view></view>
+      </view>
+      <view class="deal-card">
+        <view class="deal-head"><text>每日成交件数</text><text bindtap="openDealRecords">查看全部 ›</text></view>
+        <view class="deal-days"><view wx:for="{{dealCountDays}}" wx:key="date" class="{{item.isActive ? 'active' : ''}}" bindtap="openDealDay" data-date="{{item.date}}"><text>{{item.weekday}}</text><text>{{item.dateLabel}}</text><text class="num">{{item.goods}}</text><text>件</text></view></view>
+        <view class="deal-empty" wx:if="{{dealCountTotal === 0}}">{{statMode === 'all' ? '暂无累计成交记录' : '本周暂无成交记录'}}</view>
+      </view>
+      <view class="deal-card">
+        <view class="deal-head"><text>寄售用户成交件数排行 <text class="deal-info">ⓘ</text></text><text bindtap="openDealRecords">查看全部 ›</text></view>
+        <view class="deal-rank" wx:for="{{dealCountRanking}}" wx:key="key" bindtap="openDealRankingUser" data-key="{{item.key}}"><text class="medal rank-{{item.rank}}">{{item.rank}}</text><view class="sales-avatar"><image wx:if="{{item.avatar}}" src="{{item.avatar}}" mode="aspectFill"></image><text wx:else>{{item.initial}}</text></view><view class="identity"><text class="name">{{item.name}}</text><text class="tag">寄售用户</text></view><text class="count">{{item.goods}}<text>件</text></text><text class="arrow">›</text></view>
+        <view class="deal-empty" wx:if="{{dealCountRanking.length === 0}}">暂无用户排行</view>
+      </view>
+      <view class="deal-card">
+        <view class="deal-head"><text>最近成交记录</text><text bindtap="openDealRecords">查看全部 ›</text></view>
+        <view class="deal-recent" wx:for="{{dealCountRecent}}" wx:key="key" bindtap="openDealDay" data-date="{{item.date}}"><view class="cart">▣</view><view class="sales-avatar"><image wx:if="{{item.avatar}}" src="{{item.avatar}}" mode="aspectFill"></image><text wx:else>{{item.initial}}</text></view><view class="copy"><text class="strong">{{item.name}}</text><text>成交 <text class="purple">{{item.goods}}</text> 件</text><text>谷子类型：{{item.types}}</text></view><view class="meta"><text class="strong">{{item.goods}}<text>件</text></text><text>{{item.dateText}}</text></view><text class="arrow">›</text></view>
+        <view class="deal-empty" wx:if="{{dealCountRecent.length === 0}}">暂无最近成交记录</view>
+      </view>
+      <view class="deal-footnote">统计口径：基于每日出售的商品数量</view>
+    </block>
+
+    <block wx:if="{{statsLoaded && view === 'dealRecords'}}">
+      <view class="deal-filter-tabs"><text class="{{dealRecordFilter === 'all' ? 'active' : ''}}" data-filter="all" bindtap="switchDealRecordFilter">全部</text><text class="{{dealRecordFilter === 'week' ? 'active' : ''}}" data-filter="week" bindtap="switchDealRecordFilter">本周</text><text class="{{dealRecordFilter === 'month' ? 'active' : ''}}" data-filter="month" bindtap="switchDealRecordFilter">本月</text><picker mode="date" value="{{dealCustomDate}}" bindchange="onDealCustomDate"><view class="{{dealRecordFilter === 'custom' ? 'active' : ''}}">自定义⌄</view></picker></view>
+      <view class="deal-record-summary"><view class="title"><text>▥</text><text class="strong">统计汇总</text><text>共 {{dealRecordSummary.days}} 天数据 ⓘ</text></view><view class="metrics"><view><text>总成交件数</text><text class="strong">{{dealRecordSummary.goods}}<text class="unit">件</text></text></view><view><text>总成交用户</text><text class="strong">{{dealRecordSummary.users}}<text class="unit">人</text></text></view><view><text>成交总金额</text><text class="strong">{{dealRecordSummary.amount}}</text></view></view></view>
+      <view class="deal-record-day" wx:for="{{dealRecordDays}}" wx:key="date" bindtap="openDealDay" data-date="{{item.date}}"><view class="date"><text class="strong">{{item.date}}　{{item.weekdayShort}}</text><text wx:if="{{item.isToday}}">当日</text></view><view class="metrics"><view><text>成交件数</text><text class="strong">{{item.goods}}<text class="unit">件</text></text></view><view><text>成交用户</text><text class="strong">{{item.userCount}}<text class="unit">人</text></text></view><view><text>成交金额</text><text class="strong">{{item.amount}}</text></view><text class="arrow">›</text></view></view>
+      <view class="deal-drill-empty" wx:if="{{dealRecordDays.length === 0}}">没有更多数据了</view>
+    </block>
+
+    <block wx:if="{{statsLoaded && view === 'dealDay' && selectedDealDay}}">
+      <view class="deal-day-date"><text>{{selectedDealDay.date}}　{{selectedDealDay.weekdayShort}}</text><text>▣ 选择日期</text></view>
+      <view class="deal-day-summary"><view><text class="strong">{{selectedDealDay.goods}}<text class="unit">件</text></text><text>成交总量</text></view><view><text class="strong">{{selectedDealDay.userCount}}<text class="unit">人</text></text><text>成交用户</text></view><view><text class="strong">{{selectedDealDay.amount}}</text><text>成交金额</text></view></view>
+      <view class="deal-day-users"><view class="section-title">用户成交数量排行</view><view class="user" wx:for="{{selectedDealDay.users}}" wx:key="key" bindtap="openDealUser" data-key="{{item.key}}"><view class="sales-avatar large"><image wx:if="{{item.avatar}}" src="{{item.avatar}}" mode="aspectFill"></image><text wx:else>{{item.initial}}</text></view><view class="name"><view><text class="strong">{{item.name}}</text><text>寄售用户</text></view><text>成交 <text class="strong">{{item.goods}}</text> 件</text></view><text class="amount">成交金额 <text class="strong">{{item.amount}}</text></text><text class="arrow">›</text></view></view>
+      <view class="deal-footnote">统计口径：基于每日出售的商品数据</view>
+    </block>
+
+    <block wx:if="{{statsLoaded && view === 'dealUser' && selectedDealUser}}">
+      <view class="deal-user-hero"><view class="sales-avatar xlarge"><image wx:if="{{selectedDealUser.avatar}}" src="{{selectedDealUser.avatar}}" mode="aspectFill"></image><text wx:else>{{selectedDealUser.initial}}</text></view><view><view><text class="strong">{{selectedDealUser.name}}</text><text>寄售用户</text></view><text>成交 {{selectedDealUser.goods}} 件｜成交金额 {{selectedDealUser.amount}}</text></view></view>
+      <view class="deal-products"><view class="section-title">成交商品明细（{{selectedDealUser.goods}} 件）</view><view class="product" wx:for="{{selectedDealUser.products}}" wx:key="key"><view class="image"><image wx:if="{{item.image}}" src="{{item.image}}" mode="aspectFill"></image><text wx:else>商品</text></view><view class="copy"><text class="strong">{{item.name}}</text><text>单价：{{item.listPrice}}</text></view><view class="total"><text>成交 {{item.quantity}} 件</text><text class="strong">{{item.actualPrice}}</text></view></view></view>
     </block>
 
     <block wx:if="{{statsLoaded && view === 'summary'}}">
@@ -123,90 +175,141 @@
       </view>
     </block>
 
+    <block wx:if="{{statsLoaded && view === 'salesAmount'}}">
+      <view class="sales-hero-card">
+        <view class="sales-hero-copy">
+          <view class="sales-eyebrow">{{salesAmountMode === 'all' ? '累计销售金额' : '本月销售金额'}} <text class="sales-help">i</text></view>
+          <view class="sales-total"><text class="sales-currency">¥</text><text>{{salesAmountNumber}}</text></view>
+          <view class="sales-trend {{salesAmountTrendClass}}">{{salesAmountTrendText}}</view>
+        </view>
+        <image class="sales-hero-art" src="/assets/stats-images/sales-amount-hero.png" mode="aspectFit"></image>
+      </view>
+      <view class="sales-filter-card">
+        <view class="sales-tabs"><text class="{{salesAmountMode === 'month' ? 'active' : ''}}" data-mode="month" bindtap="switchSalesAmountMode">本月</text><text class="{{salesAmountMode === 'all' ? 'active' : ''}}" data-mode="all" bindtap="switchSalesAmountMode">累计</text></view>
+        <view class="sales-month-chip" bindtap="toggleMonthPanel"><text>{{selectedMonth}}</text><image class="sales-filter-calendar" src="/assets/stats-icons/sales-calendar.svg" mode="aspectFit"></image><image class="sales-filter-chevron" src="/assets/stats-icons/sales-chevron.svg" mode="aspectFit"></image></view>
+      </view>
+      <view class="sales-chart-card">
+        <view class="sales-section-head"><text>销售趋势 <text class="sales-section-muted">{{salesAmountMode === 'all' ? '（按月）' : '（按日）'}}</text></text><view class="sales-chart-metric"><text class="{{salesChartMetric === 'date' ? 'active' : ''}}" data-metric="date" bindtap="switchSalesChartMetric">日期</text><text class="{{salesChartMetric === 'goods' ? 'active' : ''}}" data-metric="goods" bindtap="switchSalesChartMetric">件数</text></view></view>
+        <view class="sales-axis-label">{{salesChartMetric === 'goods' ? '件数（件）' : '金额（元）'}}</view>
+        <view class="sales-canvas-wrap">
+          <canvas id="salesTrendCanvas" type="2d" class="sales-line-canvas" bindtouchstart="onSalesChartTouch"></canvas>
+          <view wx:if="{{salesChartTooltip}}" class="sales-chart-tooltip" style="left: {{salesChartTooltip.left}}%;"><text>{{salesChartTooltip.date}}</text><text>{{salesChartTooltip.value}}</text></view>
+        </view>
+      </view>
+      <view class="sales-list-card">
+        <view class="sales-section-head"><text>每日销售明细</text><text bindtap="openSalesRecords">查看全部记录 ›</text></view>
+        <view class="sales-table-head"><text>日期</text><text>销售金额</text><text>商品数</text></view>
+        <block wx:for="{{salesAmountRecentDays}}" wx:key="date">
+          <view class="sales-table-row" bindtap="openSalesDay" data-date="{{item.date}}"><text>{{item.dateLabel}}{{item.weekday}}</text><text>{{item.amount}}</text><text class="sales-goods-count">{{item.goods}}件</text><text class="sales-row-arrow">›</text></view>
+        </block>
+        <view class="sales-empty" wx:if="{{salesAmountRecentDays.length === 0}}">所选月份暂无已结算销售记录</view>
+      </view>
+      <view class="sales-note"><view class="sales-note-icon"><image src="/assets/stats-icons/sales-data-note.svg" mode="aspectFit"></image></view><view><text class="sales-strong">数据说明</text><text>销售金额统计已确认收货的实际成交金额，</text><text>不包含已退款或取消的订单。</text></view></view>
+    </block>
+
+    <block wx:if="{{statsLoaded && view === 'salesRecords'}}">
+      <view class="sales-record-filters">
+        <view class="sales-record-filter sales-record-filter--date" bindtap="toggleMonthPanel"><image src="/assets/stats-icons/sales-calendar.svg" mode="aspectFit"></image><text>{{salesRecordDateRange}}</text><image class="filter-arrow" src="/assets/stats-icons/sales-chevron.svg" mode="aspectFit"></image></view>
+      </view>
+      <view class="sales-summary-card"><view class="sales-summary-title">本月汇总（{{selectedMonth}}）</view><view class="sales-summary-grid"><view><text class="sales-strong">{{salesRecordSummary.amount}}</text><text>销售金额</text></view><view><text class="sales-strong">{{salesRecordSummary.users}}人</text><text>寄售用户</text></view><view><text class="sales-strong">{{salesRecordSummary.goods}}件</text><text>成交商品</text></view><view><text class="sales-strong">{{salesRecordSummary.orders}}笔</text><text>订单数</text></view></view></view>
+      <block wx:for="{{salesRecordDays}}" wx:key="date">
+        <view class="sales-day-card {{expandedSalesDate === item.date ? 'expanded' : ''}}">
+          <view class="sales-day-head" bindtap="toggleSalesRecordDay" data-date="{{item.date}}">
+            <view class="sales-day-calendar"><image src="/assets/stats-icons/sales-calendar.svg" mode="aspectFit"></image></view>
+            <view class="sales-day-date"><text class="sales-strong">{{item.dateLabel}}</text><text>{{item.weekdayShort}}</text></view>
+            <view class="sales-day-summary"><text>销售金额 <text class="sales-day-amount">{{item.amount}}</text></text><text>{{item.userCount}}位用户 · {{item.goods}}件商品</text></view>
+            <image class="sales-day-arrow {{expandedSalesDate === item.date ? 'up' : ''}}" src="/assets/stats-icons/sales-chevron.svg" mode="aspectFit"></image>
+          </view>
+          <view class="sales-day-users" wx:if="{{expandedSalesDate === item.date}}">
+            <block wx:for="{{item.users}}" wx:for-item="user" wx:key="key">
+              <view class="sales-user-row" bindtap="openSalesUserFromRecord" data-date="{{item.date}}" data-key="{{user.key}}"><view class="sales-avatar"><image wx:if="{{user.avatar}}" src="{{user.avatar}}" mode="aspectFill"></image><text wx:else>{{user.initial}}</text></view><view><text class="sales-strong">{{user.name}}</text><text>销售金额 {{user.amount}}</text></view><text>{{user.goods}}件商品</text><text class="sales-user-arrow">›</text></view>
+            </block>
+          </view>
+        </view>
+      </block>
+      <view class="sales-empty" wx:if="{{salesRecordDays.length === 0}}">当前筛选范围暂无销售记录</view>
+      <view class="sales-footnote"><text class="sales-footnote-shield">♢</text>仅支持查询最近12个月的销售记录</view>
+    </block>
+
+    <block wx:if="{{statsLoaded && view === 'salesDay' && selectedSalesDay}}">
+      <view class="sales-day-hero"><view class="sales-day-hero-copy"><text>今日成交</text><text class="sales-strong">{{selectedSalesDay.goods}}件</text><text>成交用户 {{selectedSalesDay.userCount}}人</text></view><image class="sales-day-hero-art" src="/assets/stats-images/sales-day-hero.svg" mode="aspectFit"></image></view>
+      <view class="sales-block-title">成交用户</view>
+      <block wx:for="{{selectedSalesDay.users}}" wx:key="key">
+        <view class="sales-user-card" bindtap="openSalesUser" data-key="{{item.key}}"><view class="sales-avatar large"><image wx:if="{{item.avatar}}" src="{{item.avatar}}" mode="aspectFill"></image><text wx:else>{{item.initial}}</text></view><view><text class="sales-strong">{{item.name}}</text><text>成交数量</text><text class="sales-em">{{item.goods}}件</text></view><image class="sales-user-card-arrow" src="/assets/stats-icons/sales-chevron.svg" mode="aspectFit"></image></view>
+      </block>
+      <view class="sales-day-time"><text class="sales-day-clock">◷</text><text>统计时间：{{selectedSalesDay.date}} 23:59:59</text></view>
+    </block>
+
+    <block wx:if="{{statsLoaded && view === 'salesUser' && selectedSalesUser}}">
+      <view class="sales-user-hero"><view class="sales-avatar xlarge"><image wx:if="{{selectedSalesUser.avatar}}" src="{{selectedSalesUser.avatar}}" mode="aspectFill"></image><text wx:else>{{selectedSalesUser.initial}}</text></view><view class="sales-user-profile"><view><text class="sales-strong">{{selectedSalesUser.name}}</text><text class="sales-user-tag">寄售用户</text></view><text>累计成交 <text class="sales-user-purple">{{selectedSalesUser.cumulativeDays}}天</text></text><text>共成交商品 <text class="sales-user-purple">{{selectedSalesUser.cumulativeGoods}}件</text></text></view><view class="sales-user-count"><text>成交数量</text><text class="sales-strong">{{selectedSalesUser.goods}}件</text></view></view>
+      <view class="sales-block-title">成交商品明细</view>
+      <block wx:for="{{selectedSalesUser.products}}" wx:key="key">
+        <view class="sales-product-card"><view class="sales-product-image"><image wx:if="{{item.image}}" src="{{item.image}}" mode="aspectFill" data-index="{{index}}" binderror="onSalesProductImageError"></image><text wx:else>商品</text></view><view class="sales-product-info"><text class="sales-strong">{{item.name}}</text><text>类型： {{item.type}}</text><text>出售价格： {{item.listPrice}}</text><text>成交数量： <text class="sales-user-purple">{{item.quantity}}件</text></text></view><view class="sales-product-actual"><text>实际出售价格</text><text class="sales-strong">{{item.actualPrice}}</text></view></view>
+      </block>
+      <view class="sales-user-note"><text class="sales-user-note-icon">ⓘ</text><view><text>说明：实际出售价格为扣除平台佣金后的金额</text><text>仅统计当前时间范围内的成交数据</text></view></view>
+    </block>
+
     <block wx:if="{{statsLoaded && view === 'income'}}">
-      <view class="search-bar">
-        <text class="search-icon-mark">🔍</text>
-        <input
-          class="search-input-field"
-          placeholder="商品编号 / 名称 / 用户昵称"
-          placeholder-class="search-input-placeholder"
-          value="{{incomeKeyword}}"
-          bindinput="onIncomeKeywordInput"
-        />
-      </view>
-      <view class="chip-row">
-        <view class="chip {{incomeFilter === 'today' ? 'active' : ''}}" data-filter="today" bindtap="onIncomeFilterTap">今日</view>
-        <view class="chip {{incomeFilter === 'week' ? 'active' : ''}}" data-filter="week" bindtap="onIncomeFilterTap">本周</view>
-        <view class="chip {{incomeFilter === 'month' ? 'active' : ''}}" data-filter="month" bindtap="onIncomeFilterTap">本月</view>
-        <view class="chip {{incomeFilter === 'lastMonth' ? 'active' : ''}}" data-filter="lastMonth" bindtap="onIncomeFilterTap">上月</view>
-        <view class="chip {{incomeFilter === 'custom' ? 'active' : ''}}" data-filter="custom" bindtap="onIncomeFilterTap">自定义</view>
-      </view>
-      <scroll-view class="list-scroll" scroll-y="true">
-        <block wx:for="{{filteredIncomeItems}}" wx:key="title">
-          <view
-            class="income-card"
-            bindtap="openIncomeDetail"
-            data-record-id="{{item.settlementRecordId}}"
-            data-product-id="{{item.productId}}"
-          >
-            <view class="income-title">{{item.title}}</view>
-            <view class="income-meta">{{item.code}}</view>
-            <view class="income-meta income-meta-link" catchtap="goUserFromIncome" data-user-id="{{item.userId}}" data-user-name="{{item.userNickname}}">寄售用户：{{item.userNickname}}</view>
-            <view class="income-split">
-              <view><view class="k">商品价格</view><view class="v">{{item.price}}</view></view>
-              <view><view class="k">结算金额</view><view class="v green">{{item.income}}</view></view>
-              <view><view class="k">抽成</view><view class="v orange">{{item.commission}}</view></view>
-            </view>
-            <view class="income-foot">
-              <text>{{item.time}}</text>
-              <text class="income-rate">{{item.rateText}}</text>
-              <text class="income-status">{{item.statusText}}</text>
-            </view>
-            <view class="income-remark" wx:if="{{item.remark}}">{{item.remark}}</view>
+      <scroll-view class="settlement-record-scroll settlement-list-scroll" scroll-y="true" enhanced="true" bounces="{{false}}" show-scrollbar="{{false}}">
+        <view class="settlement-record-hero">
+          <view class="settlement-record-eyebrow">{{statMode === 'all' ? '累计' : '本月'}}结算合计 <text>（抽成收入 + 差价收益）</text><text class="settlement-info">ⓘ</text></view>
+          <view class="settlement-record-total">{{settlementSummary.total}}</view><image class="settlement-record-art" src="/assets/stats-images/settlement-wallet.png" mode="aspectFit"></image>
+          <view class="settlement-record-breakdown">
+            <view><view class="settlement-breakdown-icon purple"><image src="/assets/stats-icons/settlement-wallet.svg" mode="aspectFit"></image></view><view><text>抽成收入</text><text>{{settlementSummary.settlementIncome}}</text></view></view>
+            <view><view class="settlement-breakdown-icon orange"><image src="/assets/stats-icons/settlement-income.svg" mode="aspectFit"></image></view><view><text>差价收益</text><text>{{settlementSummary.spread}}</text></view></view>
+          </view>
+        </view>
+        <view class="settlement-kpis">
+          <view><view class="kpi-icon purple"><image src="/assets/stats-icons/settlement-user.svg" mode="aspectFit"></image></view><text>结算用户</text><text>{{settlementSummary.userCount}}人</text></view>
+          <view><view class="kpi-icon orange"><image src="/assets/stats-icons/settlement-box.svg" mode="aspectFit"></image></view><text>结算商品</text><text>{{settlementSummary.goodsCount}}件</text></view>
+          <view><view class="kpi-icon gold"><image src="/assets/stats-icons/settlement-income.svg" mode="aspectFit"></image></view><text>产生订单</text><text>{{settlementSummary.orderCount}}单</text></view>
+          <view><view class="kpi-icon blue"><image src="/assets/stats-icons/settlement-trend.svg" mode="aspectFit"></image></view><text>平均收益/单</text><text>{{settlementSummary.average}}</text></view>
+        </view>
+        <view class="settlement-record-filters">
+          <picker mode="date" fields="month" value="{{selectedMonth}}" bindchange="onSettlementMonthChange"><view class="settlement-filter-control"><text>{{selectedMonth}}</text><image src="/assets/stats-icons/sales-chevron.svg" mode="aspectFit"></image></view></picker>
+          <view class="settlement-filter-control" bindtap="toggleSettlementSort"><text>按结算时间</text><image class="{{settlementSortDesc ? '' : 'is-up'}}" src="/assets/stats-icons/sales-chevron.svg" mode="aspectFit"></image></view>
+        </view>
+        <block wx:for="{{settlementRecordGroups}}" wx:key="id">
+          <view class="settlement-record-row" bindtap="openIncomeDetail" data-record-id="{{item.id}}">
+            <view class="settlement-record-date"><text>{{item.dateLabel}}</text><text>{{item.weekday}}</text></view>
+            <view class="settlement-record-main"><text>寄售用户： {{item.userNickname}}</text><text>抽成收入： {{item.settlementIncome}}（{{item.goods}}件）</text><text>差价收益： {{item.spread}}（{{item.orders}}单）</text></view>
+            <view class="settlement-record-side"><text>结算合计</text><text>{{item.total}}</text></view>
+            <text class="settlement-record-arrow">›</text>
           </view>
         </block>
-        <view class="empty-card" wx:if="{{filteredIncomeItems.length === 0}}">
-          <view class="empty-title">暂无匹配数据</view>
-          <view class="empty-hint">试试调整关键词或筛选条件</view>
-        </view>
+        <view class="empty-card" wx:if="{{settlementRecordGroups.length === 0}}"><view class="empty-title">暂无结算记录</view><view class="empty-hint">可切换月份查看历史结算</view></view>
+        <view class="settlement-formula">ⓘ 说明：差价收益 = 实际收入 - 商品价格</view>
       </scroll-view>
-
-      <view class="dialog-mask" wx:if="{{showIncomeDatePanel}}" bindtap="cancelIncomeCustomDate">
-        <view class="income-date-panel" catchtap="noop">
-          <view class="income-date-title">自定义时间范围</view>
-          <view class="income-date-row">
-            <text>开始日期</text>
-            <picker mode="date" value="{{incomeDateStart}}" bindchange="onIncomeStartDateChange">
-              <view class="income-date-value">{{incomeDateStart}}</view>
-            </picker>
-          </view>
-          <view class="income-date-row">
-            <text>结束日期</text>
-            <picker mode="date" value="{{incomeDateEnd}}" bindchange="onIncomeEndDateChange">
-              <view class="income-date-value">{{incomeDateEnd}}</view>
-            </picker>
-          </view>
-          <view class="income-date-actions">
-            <view class="dialog-btn" bindtap="cancelIncomeCustomDate">取消</view>
-            <view class="dialog-btn danger" bindtap="confirmIncomeCustomDate">确认</view>
-          </view>
-        </view>
-      </view>
     </block>
 
     <block wx:if="{{statsLoaded && view === 'expense'}}">
-      <view class="expense-hero expense-hero--main">
-        <view class="switch-pill switch-pill--top-right">
-          <view class="switch-thumb {{statMode === 'all' ? 'switch-thumb--right' : ''}}"></view>
-          <view class="switch-item {{statMode === 'month' ? 'active' : ''}}" data-mode="month" bindtap="switchMode">本月</view>
-          <view class="switch-item {{statMode === 'all' ? 'active' : ''}}" data-mode="all" bindtap="switchMode">累计</view>
+      <view class="expense-overview-hero">
+        <view class="expense-overview-copy">
+          <view class="expense-overview-label">本月费用支出总额 <text class="stats-help" catchtap="showActualIncomeHelp">?</text></view>
+          <view class="expense-overview-total">{{expenseMonthTotal}}</view>
+          <view class="stats-trend {{expenseTrendClass}}">{{expenseTrendText}}</view>
         </view>
-        <view class="sum-label">{{statMode === 'all' ? '累计总支出' : '本月总支出'}}</view>
-        <view class="expense-amount">{{totalExpense}}</view>
+        <image class="expense-overview-art" src="/assets/stats-images/expense-hero-v2.png" mode="aspectFit"></image>
+        <view class="expense-category-grid">
+          <view wx:for="{{expenseSummaryCards}}" wx:key="key" class="expense-category-item {{item.active ? 'active' : ''}}" bindtap="onExpenseTypeFilterTap" data-type="{{item.key}}">
+            <view class="expense-category-icon expense-category-icon--{{item.key}}"><image src="{{item.iconSrc}}" mode="aspectFit"></image></view>
+            <text>{{item.label}}</text><text>{{item.amount}}</text>
+          </view>
+        </view>
       </view>
-      <view class="entry-card" bindtap="goView" data-view="material"><view><view class="entry-title">材料费用支出</view><view class="entry-note">{{materialEntryNote}}</view></view><view class="entry-amount">{{materialTotal}}</view></view>
-      <view class="entry-card" bindtap="goView" data-view="logistics"><view><view class="entry-title">物流费用支出</view><view class="entry-note">{{logisticsEntryNote}}</view></view><view class="entry-amount">{{logisticsTotal}}</view></view>
-      <view class="entry-card" bindtap="goView" data-view="techService"><view><view class="entry-title">技术服务支出</view><view class="entry-note">{{techServiceEntryNote}}</view></view><view class="entry-amount">{{techServiceTotal}}</view></view>
+      <view class="expense-toolbar">
+        <picker mode="date" fields="month" value="{{selectedMonth}}" bindchange="onExpenseMonthChange"><view class="expense-month"><text>{{selectedMonth}}</text><view class="expense-control-chevron"></view></view></picker>
+        <view class="expense-toolbar-right"><picker mode="selector" range="{{expenseTypeFilterOptions}}" range-key="label" value="{{expenseTypeFilterIndex}}" bindchange="onExpenseTypePickerChange"><view class="expense-filter-chip {{expenseTypeFilter !== 'all' ? 'active' : ''}}"><text>{{expenseTypeFilterLabel}}</text><view class="expense-control-chevron"></view></view></picker></view>
+      </view>
+      <view class="expense-list-head"><text>支出明细</text><text bindtap="toggleExpenseSort">按支出时间 {{expenseSortDesc ? '↓' : '↑'}}</text></view>
+      <view wx:if="{{filteredExpenseItems.length === 0}}" class="empty-card"><view class="empty-title">暂无支出记录</view><view class="empty-hint">可切换月份或类型查看</view></view>
+      <view wx:for="{{filteredExpenseItems}}" wx:key="id" class="expense-record-card">
+        <view class="expense-category-icon expense-record-icon expense-category-icon--{{item.type}}"><image src="{{item.type === 'material' ? '/assets/stats-icons/expense-material.svg' : (item.type === 'logistics' ? '/assets/stats-icons/expense-logistics.svg' : (item.type === 'techService' ? '/assets/stats-icons/expense-service.svg' : '/assets/stats-icons/expense-other.svg'))}}" mode="aspectFit"></image></view>
+        <view class="expense-record-main"><view class="expense-record-title">{{item.name}}</view><view class="expense-record-meta">{{item.metaText}}</view><view class="expense-record-date">{{item.date}}</view></view>
+        <view class="expense-record-side"><view class="expense-record-amount">{{item.amount}}</view><view class="expense-record-actions"><text bindtap="onExpenseEditTap" data-id="{{item.id}}" data-type="{{item.type}}">编辑</text><text bindtap="openDeleteDialog" data-id="{{item.id}}" data-type="{{item.type}}">删除</text></view></view>
+      </view>
+      <view class="expense-bottom-space"></view>
+      <view class="expense-fixed-add" bindtap="openExpenseCreateForm" data-type="material">＋ 添加支出</view>
     </block>
 
     <block wx:if="{{statsLoaded && (view === 'material' || view === 'logistics' || view === 'techService')}}">
@@ -244,45 +347,21 @@
       </block>
     </block>
 
-    <block wx:if="{{statsLoaded && (view === 'materialForm' || view === 'logisticsForm' || view === 'techServiceForm')}}">
-      <view class="form-card">
-        <view class="field" wx:if="{{view === 'materialForm'}}">
-          <view class="field-title">支出项目 <text class="required-mark">*</text></view>
-          <view class="tag-row">
-            <view class="tag {{expenseMaterialPreset === 'box' ? 'active' : ''}}" data-preset="box" bindtap="onExpenseMaterialPresetTap">包装盒</view>
-            <view class="tag {{expenseMaterialPreset === 'protect' ? 'active' : ''}}" data-preset="protect" bindtap="onExpenseMaterialPresetTap">防撞材料</view>
-            <view class="tag {{expenseMaterialPreset === 'bag' ? 'active' : ''}}" data-preset="bag" bindtap="onExpenseMaterialPresetTap">透明袋</view>
-            <view class="tag {{expenseMaterialPreset === 'label' ? 'active' : ''}}" data-preset="label" bindtap="onExpenseMaterialPresetTap">标签纸</view>
-            <view class="tag {{expenseMaterialPreset === 'custom' ? 'active' : ''}}" data-preset="custom" bindtap="onExpenseMaterialPresetTap">其他耗材</view>
-          </view>
-          <input wx:if="{{expenseMaterialPreset === 'custom'}}" class="input-box input-box-field" value="{{expenseMaterialItemName}}" bindinput="onExpenseMaterialItemNameInput" />
-        </view>
-        <view class="field">
-          <view class="field-title">支出金额 <text class="required-mark">*</text></view>
-          <input class="input-box input-box-field" value="{{expenseFormAmount}}" bindinput="onExpenseAmountInput" />
-        </view>
-        <view class="field">
-          <view class="field-title">发生日期 <text class="required-mark">*</text></view>
-          <picker mode="date" value="{{expenseFormDate}}" bindchange="onExpenseFormDateChange">
-            <view class="input-box input-box--date">{{expenseFormDate}}</view>
-          </picker>
-        </view>
-        <view class="field">
-          <view class="field-title">备注</view>
-          <textarea class="input-box multi input-box-area" value="{{expenseFormNote}}" bindinput="onExpenseNoteInput"></textarea>
-        </view>
-        <view class="field" wx:if="{{view === 'materialForm'}}">
-          <view class="field-title">凭证图片</view>
-          <view class="upload-row">
-            <block wx:for="{{expenseVoucherImages}}" wx:key="*this">
-              <view class="upload-thumb-wrap">
-                <image class="upload-thumb" src="{{item}}" mode="aspectFill"></image>
-                <view class="upload-thumb-remove" data-index="{{index}}" bindtap="removeExpenseVoucherImage">×</view>
-              </view>
-            </block>
-            <view class="upload-tile add" wx:if="{{expenseVoucherImages.length < 3}}" bindtap="chooseExpenseVoucherImage">＋</view>
-          </view>
-        </view>
+    <block wx:if="{{statsLoaded && (view === 'materialForm' || view === 'logisticsForm' || view === 'techServiceForm' || view === 'otherForm')}}">
+      <view class="expense-amount-card"><view class="field-title">支出金额 <text class="required-mark">*</text></view><view class="expense-amount-input-row"><text>¥</text><input type="digit" value="{{expenseFormAmount}}" placeholder="0.00" bindinput="onExpenseAmountInput" /></view><view class="expense-negative-tip">ⓘ 备注：支出为负数</view></view>
+      <view class="expense-form-section-title">支出类型 <text class="required-mark">*</text></view>
+      <view class="expense-type-grid"><view wx:for="{{expenseTypeOptions}}" wx:key="key" class="expense-type-option {{expenseFormType === item.key ? 'active' : ''}}" bindtap="onExpenseFormTypeTap" data-type="{{item.key}}"><image src="{{item.iconSrc}}" mode="aspectFit"></image><text>{{item.label}}</text></view></view>
+      <view class="expense-form-section-title">支出信息</view>
+      <view class="form-card expense-info-card">
+        <view class="expense-inline-field"><text>支出名称 <text class="required-mark">*</text></text><input maxlength="30" value="{{expenseFormName}}" placeholder="请输入支出名称" bindinput="onExpenseNameInput"/><text>{{expenseFormName.length}}/30</text></view>
+        <picker class="expense-date-picker" mode="date" value="{{expenseFormDate}}" bindchange="onExpenseFormDateChange"><view class="expense-inline-field expense-inline-field--date"><text>支出日期 <text class="required-mark">*</text></text><text class="expense-date-value">{{expenseFormDate}}</text><text class="expense-inline-arrow">›</text></view></picker>
+      </view>
+      <view class="expense-form-section-title expense-form-section-title--standalone">备注 <text class="expense-optional">（选填）</text></view>
+      <view class="expense-note-wrap"><textarea maxlength="200" class="input-box multi input-box-area" value="{{expenseFormNote}}" placeholder="请输入备注信息（选填）" bindinput="onExpenseNoteInput"></textarea><view class="expense-counter">{{expenseFormNote.length}}/200</view></view>
+      <view class="expense-form-section-title expense-form-section-title--standalone">支出凭证 <text class="expense-optional">（选填）</text></view>
+      <view class="upload-row expense-voucher-row">
+        <block wx:for="{{expenseVoucherImages}}" wx:key="*this"><view class="upload-thumb-wrap"><image class="upload-thumb" src="{{item}}" mode="aspectFill"></image><view class="upload-thumb-remove" data-index="{{index}}" bindtap="removeExpenseVoucherImage">×</view></view></block>
+        <view class="upload-tile add" wx:if="{{expenseVoucherImages.length < 3}}" bindtap="chooseExpenseVoucherImage">＋</view>
       </view>
       <view class="submit-btn" bindtap="submitExpenseForm">保存支出</view>
     </block>
@@ -339,28 +418,20 @@
     </block>
 
     <block wx:if="{{statsLoaded && view === 'settledDetail' && settledDetail}}">
-      <scroll-view class="list-scroll" scroll-y="true">
-        <view class="settled-user-card">
-          <view class="settled-user-avatar">{{settledDetailUserInitial}}</view>
-          <view class="settled-user-main">
-            <view class="settled-user-name">{{settledDetail.userNickname}}</view>
-            <view class="settled-user-meta">账号 {{settledDetail.userAccount}} · 抽成 {{settledDetailRateText}}</view>
+      <scroll-view class="settlement-record-scroll settlement-detail-scroll" scroll-y="true" enhanced="true" bounces="{{false}}" show-scrollbar="{{false}}">
+        <view class="settlement-detail-summary">
+          <view class="settlement-detail-left">
+            <view class="settlement-detail-profile">
+              <view class="settled-user-avatar"><image wx:if="{{settledDetail.userAvatar || settledDetail.avatarUrl}}" src="{{settledDetail.userAvatar || settledDetail.avatarUrl}}" mode="aspectFill"></image><text wx:else>{{settledDetailUserInitial}}</text></view>
+              <view class="settled-user-main"><view class="settled-user-name">{{settledDetail.userNickname}}</view><view class="settled-user-meta">寄售用户</view></view>
+            </view>
+            <view class="settled-user-meta settlement-detail-meta"><text class="meta-icon">日</text><text class="meta-label">结算时间</text><text class="meta-value">{{settledDetailTime}}</text></view>
+            <view class="settled-user-meta settlement-detail-meta"><text class="meta-icon">单</text><text class="meta-label">结算单号</text><text class="meta-value">{{settledDetailNo}}</text></view>
           </view>
+          <view class="settlement-detail-amount"><text>结算金额</text><text>¥{{settledDetailPayable}}</text><text>已结算</text></view>
         </view>
 
-        <view class="settled-detail-top">
-          <view class="settled-detail-top-orb"></view>
-          <view class="settlement-hint settlement-hint--light">当前商品实际收入</view>
-          <view class="settled-detail-main-money">¥ {{settledDetailActualIncome}}</view>
-          <view class="settled-detail-divider"></view>
-          <view class="settled-detail-nums">
-            <view><view class="settlement-hint settlement-hint--light">商品价格</view><view class="settled-detail-num-money">¥{{settledDetailGross}}</view></view>
-            <view><view class="settlement-hint settlement-hint--light">平台抽成</view><view class="settled-detail-num-money">¥{{settledDetailCommission}}</view></view>
-            <view><view class="settlement-hint settlement-hint--light">实际收入</view><view class="settled-detail-num-money">¥{{settledDetailActualIncome}}</view></view>
-          </view>
-        </view>
-
-        <view class="section-head section-head--settled"><view class="mini-title">结算商品</view></view>
+        <view class="section-head section-head--settled"><view class="mini-title">结算明细</view><view class="settlement-count">共{{settlementItemCount}}件商品</view></view>
         <view class="settlement-card-list">
           <view
             wx:for="{{settlementItems}}"
@@ -379,13 +450,10 @@
               </view>
             </view>
             <view class="settlement-item-main">
-              <view class="list-title">{{item.title}}</view>
-              <view class="list-subtitle">{{item.series}} · {{item.type}} · 抽成 {{item.rate}}%</view>
-              <view class="list-subtitle">出售数量 {{item.soldQty}} 件</view>
+              <view class="list-title">{{item.title}}</view><view class="list-subtitle">类型： {{item.typeText}}</view><view class="list-subtitle">出售价格　{{item.unitPrice}}</view><view class="list-subtitle">成交数量　{{item.soldQty}}件</view>
             </view>
             <view class="settlement-item-side">
-              <view class="price">¥{{item.totalPrice}}</view>
-              <view class="list-subtitle">单价 ¥{{item.price}}</view>
+              <view class="list-subtitle">实际结算</view><view class="price money-text-red">{{item.payableDisplay}}</view>
             </view>
           </view>
         </view>
@@ -395,12 +463,13 @@
           <view class="settlement-voucher-preview {{!(settlementVouchers && settlementVouchers.length > 0) ? 'settlement-voucher-preview--empty' : ''}}">
             <image wx:if="{{settlementVouchers && settlementVouchers.length > 0}}" class="settlement-voucher-image" src="{{settlementVouchers[0]}}" mode="aspectFill" bindtap="previewSettlementVoucher" data-index="0" />
             <view wx:else class="goods-star"></view>
-          </view>
+          </view><view class="settlement-voucher-meta"><text>转账金额　¥{{settledDetailPayable}}</text><text>转账时间　{{settledDetailTransferTime}}</text><text>备注　{{settledDetailTransferNote}}</text></view>
         </view>
+        <view class="settlement-formula">ⓘ 说明：实际结算金额 = 出售价格 × 成交数量 ×（1 - 抽成比例）</view>
       </scroll-view>
     </block>
 
-    <view class="bottom-nav" wx:if="{{statsLoaded && (view === 'home' || view === 'expense')}}">
+    <view class="bottom-nav" wx:if="{{statsLoaded && view === 'home'}}">
       <view class="nav-item nav-item--active" bindtap="goStats"><view class="nav-icon"><image class="nav-icon-image" src="/assets/nav-icons/stat-active.svg" mode="aspectFit" /></view><view class="nav-label">统计</view></view>
       <view class="nav-item" bindtap="goGoods"><view class="nav-icon"><image class="nav-icon-image" src="/assets/nav-icons/product.svg" mode="aspectFit" /></view><view class="nav-label">商品</view></view>
       <view class="nav-item" bindtap="goUsers"><view class="nav-icon"><image class="nav-icon-image" src="/assets/nav-icons/user.svg" mode="aspectFit" /></view><view class="nav-label">用户</view></view>

@@ -56,7 +56,7 @@ Page({
       const settlementRecords = await fetchSettlementRecordsByUser(current.userId);
       const rateFraction = getUserRateFraction(user);
       const soldItems = products
-        .filter((item) => Number(item.soldCount || 0) > Number(item.settledCount || 0))
+        .filter((item) => Number(item.soldCount || 0) > 0)
         .flatMap((item) => buildPendingSettlementItems(item, rateFraction));
       const soldCount = soldItems.reduce((sum, item) => sum + Number(item.soldQty || 0), 0);
       const settledCount = settlementRecords.reduce((sum, item) => sum + Number(item.items || 0), 0);

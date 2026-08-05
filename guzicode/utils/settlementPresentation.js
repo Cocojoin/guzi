@@ -45,6 +45,7 @@ function buildPendingSettlementItems(product, fallbackRateFraction) {
         id: docId,
         rowKey: `${docId}-${batchIndex}`,
         productId: product.id,
+        productStatus: product.status || "up",
         role: product.role || "-",
         productSeries: product.series || "-",
         ip: product.ip || "-",
@@ -60,6 +61,7 @@ function buildPendingSettlementItems(product, fallbackRateFraction) {
         rate: Number((rateFraction * 100).toFixed(2)),
         rateFraction,
         batchIndex,
+        settledQty: Math.max(0, Number(batch.settledQty || 0)),
         type: product.customType || product.type || "-",
         series: product.ip || product.series || "-",
         quality: product.purchaseRecord || "无",
@@ -73,8 +75,102 @@ function buildPendingSettlementItems(product, fallbackRateFraction) {
     .filter(Boolean);
 }
 
+function buildDatabasePendingSettlementItems(product, settlementRecords, fallbackRateFraction) {
+  const batches = Array.isArray(product && product.soldBatches) ? product.soldBatches : [];
+  if (!batches.length) return [];
+
+  const productKeys = new Set([product && product._id, product && product.id]
+    .map((value) => String(value || "").trim())
+    .filter(Boolean));
+  let recordSettledTotal = 0;
+
+  (settlementRecords || []).forEach((record) => {
+    const items = Array.isArray(record && record.settlementItems) ? record.settlementItems : [];
+    items.forEach((item) => {
+      const itemKeys = [item && item.id, item && item.productId]
+        .map((value) => String(value || "").trim())
+        .filter(Boolean);
+      if (!itemKeys.some((key) => productKeys.has(key))) return;
+      recordSettledTotal += Math.max(0, Number(item && (item.soldQty != null ? item.soldQty : item.quantity) || 0));
+    });
+  });
+
+  const existingSettledTotal = batches.reduce((sum, batch) => {
+    const qty = Math.max(0, Number(batch && batch.qty || 0));
+    return sum + Math.min(qty, Math.max(0, Number(batch && batch.settledQty || 0)));
+  }, 0);
+  let additionalSettled = Math.max(0, recordSettledTotal - existingSettledTotal);
+  let pendingCount = 0;
+  let settledCount = 0;
+  const reconciledBatches = batches.map((batch) => {
+    const qty = Math.max(0, Number(batch && batch.qty || 0));
+    const batchSettled = Math.max(0, Number(batch && batch.settledQty || 0));
+    const baseSettled = Math.min(qty, batchSettled);
+    const settledNow = Math.min(Math.max(0, qty - baseSettled), additionalSettled);
+    additionalSettled -= settledNow;
+    const settledQty = baseSettled + settledNow;
+    pendingCount += Math.max(0, qty - settledQty);
+    settledCount += settledQty;
+    return { ...batch, qty, settledQty };
+  });
+
+  return buildPendingSettlementItems({
+    ...product,
+    soldCount: pendingCount,
+    settledCount,
+    soldBatches: reconciledBatches
+  }, fallbackRateFraction);
+}
+
+function reconcileDatabaseInventory(product, settlementRecords) {
+  const totalQuantity = Math.max(0, Number(product && product.totalQuantity || 0));
+  const batches = Array.isArray(product && product.soldBatches) ? product.soldBatches : [];
+  const productKeys = new Set([product && product._id, product && product.id]
+    .map((value) => String(value || "").trim())
+    .filter(Boolean));
+  let recordSettledTotal = 0;
+
+  (settlementRecords || []).forEach((record) => {
+    const items = Array.isArray(record && record.settlementItems) ? record.settlementItems : [];
+    items.forEach((item) => {
+      const itemKeys = [item && item.id, item && item.productId]
+        .map((value) => String(value || "").trim())
+        .filter(Boolean);
+      if (!itemKeys.some((key) => productKeys.has(key))) return;
+      recordSettledTotal += Math.max(0, Number(item && (item.soldQty != null ? item.soldQty : item.quantity) || 0));
+    });
+  });
+
+  const rawSettledCount = Math.max(0, Number(product && product.settledCount || 0));
+  const settledCount = Math.min(totalQuantity, Math.max(rawSettledCount, recordSettledTotal));
+  let additionalSettled = Math.max(0, recordSettledTotal - batches.reduce((sum, batch) => {
+    const qty = Math.max(0, Number(batch && batch.qty || 0));
+    return sum + Math.min(qty, Math.max(0, Number(batch && batch.settledQty || 0)));
+  }, 0));
+  let batchPendingCount = 0;
+  const soldBatches = batches.map((batch) => {
+    const qty = Math.max(0, Number(batch && batch.qty || 0));
+    const baseSettled = Math.min(qty, Math.max(0, Number(batch && batch.settledQty || 0)));
+    const allocated = Math.min(Math.max(0, qty - baseSettled), additionalSettled);
+    additionalSettled -= allocated;
+    const settledQty = baseSettled + allocated;
+    batchPendingCount += Math.max(0, qty - settledQty);
+    return { ...batch, qty, settledQty };
+  });
+  const rawSoldCount = Math.max(0, Number(product && product.soldCount || 0));
+  const soldCount = Math.min(
+    Math.max(0, totalQuantity - settledCount),
+    batches.length ? batchPendingCount : rawSoldCount
+  );
+  const remainingCount = Math.max(0, totalQuantity - soldCount - settledCount);
+
+  return { totalQuantity, soldCount, settledCount, remainingCount, soldBatches };
+}
+
 module.exports = {
+  buildDatabasePendingSettlementItems,
   buildPendingSettlementItems,
   calcPayableAmount,
-  fmt2
+  fmt2,
+  reconcileDatabaseInventory
 };

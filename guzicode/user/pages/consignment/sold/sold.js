@@ -32,7 +32,7 @@ Page({
       const user = await usersRepository.getUserById(current.userId);
       const normalized = { ...user, _id: current.userId, account: current.account, nickname: String((user && user.nickname) || current.account || "") };
       const matchedProducts = (await productsRepository.getAllProducts())
-        .filter((item) => belongsToUser(item, normalized) && Number(item.soldCount || 0) > Number(item.settledCount || 0))
+        .filter((item) => belongsToUser(item, normalized) && Number(item.soldCount || 0) > 0)
         .sort((left, right) => new Date(right.updatedAt || right.createdAt) - new Date(left.updatedAt || left.createdAt));
       const soldItems = matchedProducts.flatMap((item) => buildPendingSettlementItems(item, getUserRateFraction(normalized)));
       this.setData({

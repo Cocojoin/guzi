@@ -1,0 +1,14 @@
+{
+  "collectionName": "other_expenses",
+  "description": "其他类支出记录",
+  "fields": [
+    { "name": "name", "type": "string", "required": true, "description": "支出名称，最长 30 字" },
+    { "name": "supplier", "type": "string", "required": false, "description": "历史兼容字段，新表单不再录入" },
+    { "name": "amount", "type": "number", "required": true, "description": "支出金额，以正数存储" },
+    { "name": "date", "type": "string", "required": true, "description": "支出日期，YYYY-MM-DD" },
+    { "name": "note", "type": "string", "required": false, "description": "备注，最长 200 字" },
+    { "name": "vouchers", "type": "array", "required": false, "description": "支出凭证，最多 3 张" },
+    { "name": "createdAt", "type": "date", "required": true, "description": "创建时间" },
+    { "name": "updatedAt", "type": "date", "required": true, "description": "更新时间" }
+  ]
+}

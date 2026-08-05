@@ -11,6 +11,7 @@ const SETTLEMENT_RECORDS_COLLECTION = "settlement_records";
 const MATERIAL_EXPENSES_COLLECTION = "material_expenses";
 const LOGISTICS_EXPENSES_COLLECTION = "logistics_expenses";
 const TECH_SERVICE_EXPENSES_COLLECTION = "tech_service_expenses";
+const OTHER_EXPENSES_COLLECTION = "other_expenses";
 const OPERATION_LOGS_COLLECTION = "admin_operation_logs";
 const IP_GROUPS_COLLECTION = "ip_groups";
 const SHOP_CHANNELS_COLLECTION = "shop_channels";
@@ -21,6 +22,18 @@ function ok(extra = {}) {
 
 function fail(code, message) {
   return { ok: false, code, message };
+}
+
+function isCollectionNotFoundError(error) {
+  const raw = String((error && (error.errMsg || error.message || error)) || "").toLowerCase();
+  const code = Number(error && error.errCode);
+  return code === -502005
+    || raw.includes("collection not exists")
+    || raw.includes("collection does not exist")
+    || raw.includes("database collection not exists")
+    || raw.includes("db or table not exist")
+    || raw.includes("resourcenotfound")
+    || raw.includes("resource not found");
 }
 
 function normalizeWritePayload(input) {
@@ -56,7 +69,10 @@ function extractServerErrorMessage(error) {
   if (/permission|auth|denied/i.test(raw)) {
     return "暂无数据操作权限，请重新登录后重试";
   }
-  if (/timeout|network|fail/i.test(raw)) {
+  if (isCollectionNotFoundError(error)) {
+    return "数据集合尚未创建";
+  }
+  if (/timeout|network/i.test(raw)) {
     return "数据服务请求超时，请稍后重试";
   }
   return raw.slice(0, 120);
@@ -71,7 +87,15 @@ async function getUserByOpenId(openid) {
     return null;
   }
   const res = await db.collection(USERS_COLLECTION).where({ openid }).limit(1).get();
-  return (res.data || [])[0] || null;
+  const currentUser = (res.data || [])[0] || null;
+  if (currentUser) {
+    return currentUser;
+  }
+
+  // 兼容早期由小程序端直接创建的 users 记录。此类记录通常只有
+  // 云数据库自动写入的 `_openid`，没有后来登录云函数维护的 `openid`。
+  const legacyRes = await db.collection(USERS_COLLECTION).where({ _openid: openid }).limit(1).get();
+  return (legacyRes.data || [])[0] || null;
 }
 
 function isAdmin(user) {
@@ -86,7 +110,8 @@ function isExpenseCollection(collectionName) {
   return [
     MATERIAL_EXPENSES_COLLECTION,
     LOGISTICS_EXPENSES_COLLECTION,
-    TECH_SERVICE_EXPENSES_COLLECTION
+    TECH_SERVICE_EXPENSES_COLLECTION,
+    OTHER_EXPENSES_COLLECTION
   ].includes(collectionName);
 }
 
@@ -109,34 +134,55 @@ function normalizeWhere(where) {
   return normalized;
 }
 
+function normalizeFields(fields) {
+  if (!fields || typeof fields !== "object" || Array.isArray(fields)) return null;
+  const normalized = {};
+  Object.keys(fields).forEach((key) => {
+    if (/^[A-Za-z0-9_.]+$/.test(key) && fields[key] === true) normalized[key] = true;
+  });
+  return Object.keys(normalized).length ? normalized : null;
+}
+
 async function queryAll(collectionName, options = {}) {
   const result = [];
   const pageSize = 100;
   const limit = Number.isInteger(options.limit) && options.limit > 0 ? options.limit : 0;
   let skip = 0;
   const normalizedWhere = normalizeWhere(options.where);
+  const normalizedFields = normalizeFields(options.fields);
   const orderByField = String(options.orderByField || "").trim();
   const orderByDirection = options.orderByDirection === "asc" ? "asc" : "desc";
 
-  while (true) {
-    let query = db.collection(collectionName);
-    if (normalizedWhere) {
-      query = query.where(normalizedWhere);
+  try {
+    while (true) {
+      let query = db.collection(collectionName);
+      if (normalizedWhere) {
+        query = query.where(normalizedWhere);
+      }
+      if (normalizedFields) {
+        query = query.field(normalizedFields);
+      }
+      if (orderByField) {
+        query = query.orderBy(orderByField, orderByDirection);
+      }
+      const currentLimit = limit ? Math.min(pageSize, Math.max(limit - result.length, 0)) : pageSize;
+      if (!currentLimit) {
+        break;
+      }
+      const res = await query.skip(skip).limit(currentLimit).get();
+      const rows = res.data || [];
+      result.push(...rows);
+      if (rows.length < currentLimit || (limit && result.length >= limit)) {
+        break;
+      }
+      skip += pageSize;
     }
-    if (orderByField) {
-      query = query.orderBy(orderByField, orderByDirection);
+  } catch (error) {
+    if (isCollectionNotFoundError(error)) {
+      console.warn(`collection ${collectionName} does not exist; returning an empty list`);
+      return [];
     }
-    const currentLimit = limit ? Math.min(pageSize, Math.max(limit - result.length, 0)) : pageSize;
-    if (!currentLimit) {
-      break;
-    }
-    const res = await query.skip(skip).limit(currentLimit).get();
-    const rows = res.data || [];
-    result.push(...rows);
-    if (rows.length < currentLimit || (limit && result.length >= limit)) {
-      break;
-    }
-    skip += pageSize;
+    throw error;
   }
 
   return result;
@@ -146,8 +192,13 @@ async function getDoc(collectionName, docId) {
   if (!docId) {
     return null;
   }
-  const res = await db.collection(collectionName).doc(docId).get();
-  return res.data || null;
+  try {
+    const res = await db.collection(collectionName).doc(docId).get();
+    return res.data || null;
+  } catch (error) {
+    if (isCollectionNotFoundError(error)) return null;
+    throw error;
+  }
 }
 
 async function requireRequester(openid) {
@@ -190,7 +241,7 @@ function canWriteCollection(collectionName, requester) {
   return false;
 }
 
-async function handleFetchAll({ collectionName, where, orderByField, orderByDirection, limit }, requester) {
+async function handleFetchAll({ collectionName, where, orderByField, orderByDirection, limit, fields }, requester) {
   if (!requester && collectionName === PRODUCTS_COLLECTION) {
     const publicWhere = {
       ...(normalizeWhere(where) || {}),
@@ -200,9 +251,10 @@ async function handleFetchAll({ collectionName, where, orderByField, orderByDire
       where: publicWhere,
       orderByField,
       orderByDirection,
-      limit
+      limit,
+      fields
     });
-    return ok({ items });
+    return ok({ items, requesterRole: "public" });
   }
 
   if (!canReadCollection(collectionName, requester, where)) {
@@ -212,9 +264,10 @@ async function handleFetchAll({ collectionName, where, orderByField, orderByDire
     where,
     orderByField,
     orderByDirection,
-    limit
+    limit,
+    fields
   });
-  return ok({ items });
+  return ok({ items, requesterRole: requester && requester.role || "unknown" });
 }
 
 async function handleGetDocById({ collectionName, docId }, requester) {
@@ -366,6 +419,9 @@ exports.main = async (event) => {
     return fail("UNKNOWN_ACTION", "未知数据操作");
   } catch (error) {
     console.error("dataAccess cloud function error:", error);
+    if (isCollectionNotFoundError(error)) {
+      return fail("COLLECTION_NOT_FOUND", "数据集合尚未创建");
+    }
     return fail("INTERNAL_ERROR", extractServerErrorMessage(error));
   }
 };

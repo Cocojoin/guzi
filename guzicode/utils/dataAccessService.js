@@ -19,10 +19,7 @@ async function invoke(action, data = {}) {
   try {
     const res = await wx.cloud.callFunction({
       name: "dataAccess",
-      data: {
-        action,
-        ...data
-      }
+      data: { action, ...data }
     });
     const result = res && res.result ? res.result : null;
     if (!result || result.ok !== true) {
@@ -45,9 +42,17 @@ async function fetchAll(collectionName, options = {}) {
     where: options.where || null,
     orderByField: options.orderByField || "",
     orderByDirection: options.orderByDirection || "desc",
-    limit: Number.isInteger(options.limit) && options.limit > 0 ? options.limit : 0
+    limit: Number.isInteger(options.limit) && options.limit > 0 ? options.limit : 0,
+    fields: options.fields && typeof options.fields === "object" ? options.fields : null
   });
-  return result.items || [];
+  const items = Array.isArray(result.items) ? result.items : [];
+  if (collectionName === "products" && !options.where) {
+    console.info("[dataAccess] products fetched", {
+      count: items.length,
+      requesterRole: result.requesterRole || "unknown"
+    });
+  }
+  return items;
 }
 
 async function bulkUpdateDocs(collectionName, updates) {

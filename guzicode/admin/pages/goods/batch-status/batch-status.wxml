@@ -1,40 +1,81 @@
-<view class="subpage-shell">
-  <view class="subpage">
-    <view class="sub-scroll">
-      <view class="mini-card batch-status-summary">
-        <view class="batch-status-item" wx:for="{{items}}" wx:key="id">
-          <view class="batch-status-thumb">✦</view>
-          <view class="batch-status-name">{{item.title}}</view>
-          <view class="status-pill {{item.statusClassName}}">{{item.statusLabel}}</view>
-        </view>
-      </view>
-
-      <view class="form-section">
-        <view class="mini-title required">修改为</view>
-        <view class="status-choice-grid">
-          <view class="status-choice {{targetStatus === 'up' ? 'active' : ''}}" data-value="up" bindtap="chooseTarget">
-            <view class="choice-title">已上架</view>
-            <view class="choice-desc">确认后直接批量上架</view>
-          </view>
-          <view class="status-choice {{targetStatus === 'down' ? 'active' : ''}}" data-value="down" bindtap="chooseTarget">
-            <view class="choice-title">已下架</view>
-            <view class="choice-desc">无需补充其他信息，确认后直接修改</view>
-          </view>
-          <view class="status-choice {{targetStatus === 'sold' ? 'active' : ''}}" data-value="sold" bindtap="chooseTarget">
-            <view class="choice-title">已售出</view>
-            <view class="choice-desc">需要填写每个商品的售出数量</view>
-          </view>
-        </view>
-      </view>
-
-      <view class="form-section">
-        <view class="mini-title">备注</view>
-        <view class="input-box">
-          <input class="input" placeholder="可填写本次批量修改说明" placeholder-class="placeholder" value="{{remark}}" bindinput="onRemarkInput" />
-        </view>
-      </view>
-
-      <button class="button primary" bindtap="handleNext">{{buttonText}}</button>
+<view class="status-page">
+  <view class="status-nav" style="height: {{contentPaddingTop}}px;">
+    <view style="height: {{statusBarHeight}}px;"></view>
+    <view class="status-nav-row" style="height: {{navBarHeight}}px;">
+      <view class="status-back" bindtap="goBack">‹</view>
+      <view class="status-nav-title">修改状态</view>
     </view>
+  </view>
+
+  <scroll-view class="status-scroll" scroll-y style="padding-top: {{contentPaddingTop}}px;">
+    <view class="status-content">
+      <view class="status-card selected-card">
+        <view class="section-heading">
+          <view class="section-heading-main"><text class="heading-bag">▢</text><text>已选商品</text></view>
+          <text class="selected-total">{{items.length}} 件商品</text>
+        </view>
+
+        <view class="selected-item {{targetStatus === 'sold' ? 'selected-item--sale' : ''}}" wx:for="{{items}}" wx:key="id">
+          <image wx:if="{{item.coverImage}}" class="selected-thumb" src="{{item.coverImage}}" mode="aspectFill" />
+          <view wx:else class="selected-thumb selected-thumb--empty">✦</view>
+          <view class="selected-name">{{item.title}}</view>
+
+          <view wx:if="{{targetStatus === 'sold'}}" class="sale-fields">
+            <view class="sale-line"><text>商品标价</text><text class="marked-price">{{item.priceText}}</text></view>
+            <view class="sale-line">
+              <text>出售数量</text>
+              <view class="sale-stepper">
+                <view data-id="{{item.id}}" data-delta="-1" bindtap="changeSoldQuantity">−</view>
+                <input type="number" value="{{item.soldQuantity}}" data-id="{{item.id}}" bindinput="onSoldQuantityInput" />
+                <view data-id="{{item.id}}" data-delta="1" bindtap="changeSoldQuantity">＋</view>
+              </view>
+              <text>件</text>
+            </view>
+            <view class="sale-line">
+              <text>实际出售额</text>
+              <view class="sale-money"><text>¥</text><input type="digit" value="{{item.saleAmount}}" data-id="{{item.id}}" bindinput="onSaleAmountInput" /></view>
+              <text>元</text>
+            </view>
+          </view>
+        </view>
+      </view>
+
+      <view class="status-card choice-card">
+        <view class="section-heading section-heading--choice">
+          <view class="section-heading-main"><text class="heading-status">◇</text><text>选择新状态</text></view>
+        </view>
+
+        <view class="status-option {{targetStatus === 'up' ? 'status-option--active' : ''}}" data-value="up" bindtap="chooseTarget">
+          <view class="option-icon option-icon--up">↑</view>
+          <view class="option-copy"><view>上架中</view><text>商品可正常展示与售卖</text></view>
+          <view class="option-radio"></view>
+        </view>
+        <view class="status-option {{targetStatus === 'down' ? 'status-option--active' : ''}}" data-value="down" bindtap="chooseTarget">
+          <view class="option-icon option-icon--down">↓</view>
+          <view class="option-copy"><view>已下架</view><text>商品不再展示，但仍保留记录</text></view>
+          <view class="option-radio"></view>
+        </view>
+        <view class="status-option {{targetStatus === 'sold' ? 'status-option--active' : ''}}" data-value="sold" bindtap="chooseTarget">
+          <view class="option-icon option-icon--sold">✓</view>
+          <view class="option-copy"><view>已售出</view><text>标记为已售出，商品将移出可售列表</text></view>
+          <view class="option-radio"></view>
+        </view>
+      </view>
+
+      <view class="status-note"><text>i</text>修改后将同步更新所选商品状态</view>
+      <view class="status-bottom-space"></view>
+    </view>
+  </scroll-view>
+
+  <view class="status-actions {{targetStatus === 'sold' ? 'status-actions--single' : ''}}">
+    <button wx:if="{{targetStatus !== 'sold'}}" class="status-cancel" bindtap="goBack">取消</button>
+    <button class="status-confirm" loading="{{submitting}}" bindtap="handleNext">{{buttonText}}</button>
+  </view>
+
+  <view class="status-bottom-nav">
+    <view class="status-nav-item" bindtap="goStats"><image src="/assets/nav-icons/stat.svg" mode="aspectFit"/><text>统计</text></view>
+    <view class="status-nav-item status-nav-item--active" bindtap="goGoods"><image src="/assets/nav-icons/product-active.svg" mode="aspectFit"/><text>商品</text></view>
+    <view class="status-nav-item" bindtap="goUsers"><image src="/assets/nav-icons/user.svg" mode="aspectFit"/><text>用户</text></view>
+    <view class="status-nav-item" bindtap="goSettings"><image src="/assets/nav-icons/setting.svg" mode="aspectFit"/><text>设置</text></view>
   </view>
 </view>

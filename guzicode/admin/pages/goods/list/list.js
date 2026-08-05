@@ -10,14 +10,29 @@ const STATUS_OPTIONS = [
   { label: "全部状态", value: "all" },
   { label: "已上架", value: "up" },
   { label: "已下架", value: "down" },
-  { label: "已售出", value: "sold" }
+  { label: "已售出", value: "sold" },
+  { label: "已结算", value: "settled" }
 ];
 
-const STATUS_ORDER = {
-  up: 0,
-  down: 1,
-  sold: 2
-};
+const LIST_PAGE_SIZE = 30;
+
+function persistBase64Image(source, cacheKey) {
+  const matched = String(source || "").match(/^data:image\/([a-zA-Z0-9+.-]+);base64,(.+)$/);
+  if (!matched) return Promise.resolve(source || "");
+  const extensionMap = { jpeg: "jpg", "svg+xml": "svg" };
+  const extension = extensionMap[matched[1]] || matched[1] || "png";
+  const safeKey = String(cacheKey || Date.now()).replace(/[^A-Za-z0-9_-]/g, "_");
+  const filePath = `${wx.env.USER_DATA_PATH}/product_cover_${safeKey}.${extension}`;
+  const data = wx.base64ToArrayBuffer(matched[2]);
+  return new Promise((resolve, reject) => {
+    wx.getFileSystemManager().writeFile({
+      filePath,
+      data,
+      success: () => resolve(filePath),
+      fail: reject
+    });
+  });
+}
 
 function resolveOwnerName(product, consignmentUsers) {
   const ownerUserId = String(product && product.ownerUserId || "").trim();
@@ -45,16 +60,21 @@ function resolveOwnerName(product, consignmentUsers) {
 
 function sortProducts(products) {
   return products.sort((left, right) => {
-    const leftOrder = STATUS_ORDER[left.displayStatus] != null ? STATUS_ORDER[left.displayStatus] : Number.MAX_SAFE_INTEGER;
-    const rightOrder = STATUS_ORDER[right.displayStatus] != null ? STATUS_ORDER[right.displayStatus] : Number.MAX_SAFE_INTEGER;
-
-    if (leftOrder !== rightOrder) {
-      return leftOrder - rightOrder;
+    const statusOrder = {
+      up: 0,
+      sold: 1,
+      down: 2,
+      settled: 3
+    };
+    const leftStatusOrder = statusOrder[left.displayStatus] == null ? 4 : statusOrder[left.displayStatus];
+    const rightStatusOrder = statusOrder[right.displayStatus] == null ? 4 : statusOrder[right.displayStatus];
+    if (leftStatusOrder !== rightStatusOrder) {
+      return leftStatusOrder - rightStatusOrder;
     }
-
-    const leftTime = new Date(left.updatedAt || left.createdAt || 0).getTime();
-    const rightTime = new Date(right.updatedAt || right.createdAt || 0).getTime();
-    return rightTime - leftTime;
+    const leftTime = new Date(left.createdAt || left.updatedAt || 0).getTime();
+    const rightTime = new Date(right.createdAt || right.updatedAt || 0).getTime();
+    if (leftTime !== rightTime) return rightTime - leftTime;
+    return String(right.id || "").localeCompare(String(left.id || ""), "zh-Hans-CN");
   });
 }
 
@@ -63,56 +83,42 @@ function sortOptionValues(values) {
     .sort((left, right) => String(left).localeCompare(String(right), "zh-Hans-CN"));
 }
 
-async function resolveCloudImageUrls(products) {
-  const list = Array.isArray(products) ? products : [];
-  const cloudIds = Array.from(new Set(
-    list
-      .map((item) => String(item && item.coverImage || "").trim())
-      .filter((item) => item.indexOf("cloud://") === 0)
-  ));
-
-  if (!cloudIds.length) {
-    return list;
-  }
-
-  try {
-    const res = await wx.cloud.getTempFileURL({ fileList: cloudIds });
-    const fileList = res && Array.isArray(res.fileList) ? res.fileList : [];
-    const tempUrlMap = {};
-    fileList.forEach((item) => {
-      if (item && item.status === 0 && item.fileID && item.tempFileURL) {
-        tempUrlMap[item.fileID] = item.tempFileURL;
-      }
-    });
-
-    return list.map((item) => {
-      const coverImage = String(item && item.coverImage || "").trim();
-      if (!coverImage || coverImage.indexOf("cloud://") !== 0) {
-        return item;
-      }
-      const tempCoverImage = tempUrlMap[coverImage];
-      if (!tempCoverImage) {
-        return item;
-      }
-      return {
-        ...item,
-        picture: tempCoverImage,
-        coverImage: tempCoverImage
-      };
-    });
-  } catch (error) {
-    return list;
-  }
-}
-
 function buildDisplayProducts(productItems, consignmentUsers) {
   return sortProducts(productItems.map((item) => {
     const displayOwner = resolveOwnerName(item, consignmentUsers);
-    return buildProductCard({
+    const card = buildProductCard({
       ...item,
       owner: displayOwner,
       ownerRaw: item.owner || ""
     });
+    const rawCoverImage = String(card.coverImage || "");
+    const coverImage = rawCoverImage.indexOf("data:image/") === 0 && rawCoverImage.length > 120 * 1024
+      ? ""
+      : rawCoverImage;
+
+    // 列表只保留卡片渲染和批量选择需要的轻量字段。
+    // 禁止把 images / soldBatches / links / logs 等大字段复制进 setData。
+    return {
+      id: card.id,
+      docId: card._id || "",
+      title: card.title,
+      role: card.role || "",
+      series: card.series || "",
+      ip: card.ip || "",
+      owner: displayOwner,
+      ownerRaw: item.owner || "",
+      typeLabel: card.typeLabel,
+      quality: card.quality || "clean",
+      qualityLabel: card.qualityLabel,
+      priceText: card.priceText,
+      displayStatus: card.displayStatus,
+      statusLabel: card.statusLabel,
+      statusClassName: card.statusClassName,
+      remainingCount: card.remainingCount,
+      coverImage,
+      createdAt: card.createdAt || "",
+      updatedAt: card.updatedAt || ""
+    };
   }));
 }
 
@@ -121,25 +127,35 @@ Page({
     statusBarHeight: 20,
     navBarHeight: 44,
     contentPaddingTop: 64,
-    allProducts: [],
     filteredProducts: [],
+    filteredTotalCount: 0,
+    hasMoreProducts: false,
     loading: true,
     hasLoaded: false,
+    loadError: "",
     ownerOptions: ["全部用户"],
     ownerIndex: 0,
     statusIndex: 0,
-    statusLabels: ["商品状态", "已上架", "已下架", "已售出"],
-    roleOptions: ["角色"],
+    statusLabels: ["商品状态", "已上架", "已下架", "已售出", "已结算"],
+    roleOptions: ["全部角色"],
     roleIndex: 0,
+    ipOptions: ["全部 IP"],
+    ipIndex: 0,
     searchText: "",
     inputText: "",
     activeDropdown: "",
     multiSelect: false,
     selectedIds: [],
-    allSelectableChecked: false
+    allSelectableChecked: false,
+    deleteModalVisible: false,
+    deletingProducts: false
   },
 
   onLoad(options = {}) {
+    this._allProducts = [];
+    this._filteredProducts = [];
+    this._coverCache = new Map();
+    this._coverLoading = new Set();
     this.handleCardTap = debounce(this.handleCardTap.bind(this), 500);
     this.handleBatchDelete = debounce(this.handleBatchDelete.bind(this), 800);
     this.handleBatchUp = debounce(this.handleBatchUp.bind(this), 800);
@@ -179,15 +195,19 @@ Page({
   },
 
   async loadProducts() {
-    this.setData({ loading: true });
+    this.setData({ loading: true, loadError: "" });
     try {
       const [consignmentUsers, productItems] = await Promise.all([
-        usersRepository.listConsignmentUsers(),
-        productsRepository.getAllProducts()
+        usersRepository.listConsignmentUsers().catch((error) => {
+          console.warn("consignment users load failed; products will still render", error);
+          return [];
+        }),
+        productsRepository.getProductListProducts()
       ]);
       const rawProducts = buildDisplayProducts(productItems, consignmentUsers);
       const selectedOwner = this.data.ownerOptions[this.data.ownerIndex] || "全部用户";
       const selectedRole = this.data.roleOptions[this.data.roleIndex] || "全部角色";
+      const selectedIp = this.data.ipOptions[this.data.ipIndex] || "全部 IP";
       const ownerPool = [
         ...consignmentUsers.map((item) => String(item.nickname || "").trim()).filter(Boolean),
         ...rawProducts.map((item) => String(item.owner || "").trim()).filter(Boolean)
@@ -199,37 +219,44 @@ Page({
       const roleOptions = ["全部角色"].concat(sortOptionValues(rolePool));
       const roleIndex = Math.max(0, roleOptions.indexOf(selectedRole));
 
+      const ipPool = rawProducts.map((item) => String(item.ip || "").trim()).filter(Boolean);
+      const ipOptions = ["全部 IP"].concat(sortOptionValues(ipPool));
+      const ipIndex = Math.max(0, ipOptions.indexOf(selectedIp));
+
       const selectedIds = this.data.selectedIds.filter((id) => rawProducts.some((item) => item.id === id));
 
+      this._allProducts = rawProducts;
       this.setData({
-        allProducts: rawProducts,
         ownerOptions,
         ownerIndex,
         roleOptions,
         roleIndex,
+        ipOptions,
+        ipIndex,
         selectedIds,
         loading: false,
         hasLoaded: true
+      }, () => {
+        // setData 完成后再读取筛选项。否则首次进入页面时 applyFilters
+        // 可能读取到旧的“角色 / IP”占位值，把全部商品错误过滤掉。
+        this.applyFilters();
       });
 
-      this.applyFilters();
-
-      resolveCloudImageUrls(rawProducts)
-        .then((allProducts) => {
-          if (!Array.isArray(allProducts) || !allProducts.length) {
-            return;
-          }
-          this.setData({ allProducts });
-          this.applyFilters();
-        })
-        .catch(() => {});
     } catch (error) {
-      this.setData({ loading: false });
+      const loadError = String(
+        (error && (error.userMessage || error.message || error.errMsg))
+        || "商品数据加载失败"
+      );
+      this.setData({ loading: false, hasLoaded: true, loadError });
       wx.showToast({
-        title: "商品数据加载失败",
+        title: loadError,
         icon: "none"
       });
     }
+  },
+
+  retryLoadProducts() {
+    this.loadProducts();
   },
 
   applyFilters() {
@@ -238,34 +265,27 @@ Page({
     const owner = this.data.ownerOptions[this.data.ownerIndex];
     const status = STATUS_OPTIONS[this.data.statusIndex].value;
     const role = this.data.roleOptions[this.data.roleIndex];
+    const ip = this.data.ipOptions[this.data.ipIndex];
 
-    const filteredProducts = this.data.allProducts
+    const filteredProducts = (this._allProducts || [])
       .filter((item) => {
-        if (!hasKeyword) {
-          if (owner !== "全部用户" && item.owner !== owner) {
-            return false;
-          }
-
-          if (status !== "all" && item.displayStatus !== status) {
-            return false;
-          }
-
-          if (role !== "全部角色" && item.role !== role) {
-            return false;
-          }
-
-          return true;
-        }
-
-        return [item.role, item.series, item.ip, item.owner, item.ownerRaw, item.id]
+        if (owner !== "全部用户" && item.owner !== owner) return false;
+        if (status !== "all" && item.displayStatus !== status) return false;
+        if (role !== "全部角色" && item.role !== role) return false;
+        if (ip !== "全部 IP" && item.ip !== ip) return false;
+        if (!hasKeyword) return true;
+        return [item.title, item.role, item.series, item.ip, item.owner, item.ownerRaw, item.id]
           .join("|")
           .toLowerCase()
           .includes(keyword);
       })
       .map((item) => {
-        const selectable = ["up", "down"].includes(item.displayStatus);
+        // 批量管理支持选择所有状态，删除与状态流转规则在具体操作页校验。
+        const selectable = true;
         return {
           ...item,
+          // 切换筛选或批量模式时重新使用已落盘的封面路径，避免图片消失。
+          coverImage: (this._coverCache && this._coverCache.get(item.docId)) || item.coverImage || "",
           selectable,
           selected: this.data.selectedIds.includes(item.id)
         };
@@ -276,10 +296,60 @@ Page({
       selectableIds.length && selectableIds.every((id) => this.data.selectedIds.includes(id))
     );
 
+    this._filteredProducts = filteredProducts;
+    this.renderFilteredProducts(LIST_PAGE_SIZE, allSelectableChecked);
+  },
+
+  renderFilteredProducts(visibleCount, allSelectableChecked = this.data.allSelectableChecked) {
+    const allItems = this._filteredProducts || [];
+    const nextCount = Math.min(Math.max(Number(visibleCount) || LIST_PAGE_SIZE, LIST_PAGE_SIZE), allItems.length);
     this.setData({
-      filteredProducts,
+      filteredProducts: allItems.slice(0, nextCount),
+      filteredTotalCount: allItems.length,
+      hasMoreProducts: nextCount < allItems.length,
       allSelectableChecked
-    });
+    }, () => this.loadVisibleCovers());
+  },
+
+  async loadVisibleCovers() {
+    const pending = this.data.filteredProducts.filter((item) => (
+      item.docId
+      && !item.coverImage
+      && !this._coverCache.has(item.docId)
+      && !this._coverLoading.has(item.docId)
+    ));
+    if (!pending.length) return;
+
+    pending.forEach((item) => this._coverLoading.add(item.docId));
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < pending.length) {
+        const item = pending[cursor];
+        cursor += 1;
+        try {
+          const source = await productsRepository.getProductCoverByDocId(item.docId);
+          const coverImage = source ? await persistBase64Image(source, item.docId) : "";
+          this._coverCache.set(item.docId, coverImage);
+          const allTarget = (this._filteredProducts || []).find((product) => product.docId === item.docId);
+          if (allTarget) allTarget.coverImage = coverImage;
+          const visibleIndex = this.data.filteredProducts.findIndex((product) => product.docId === item.docId);
+          if (visibleIndex >= 0 && coverImage) {
+            this.setData({ [`filteredProducts[${visibleIndex}].coverImage`]: coverImage });
+          }
+        } catch (error) {
+          console.warn("商品封面加载失败", item.docId, error);
+          this._coverCache.set(item.docId, "");
+        } finally {
+          this._coverLoading.delete(item.docId);
+        }
+      }
+    };
+    await Promise.all([worker(), worker(), worker()]);
+  },
+
+  onReachBottom() {
+    if (!this.data.hasMoreProducts) return;
+    this.renderFilteredProducts(this.data.filteredProducts.length + LIST_PAGE_SIZE);
   },
 
   onSearchInput(event) {
@@ -291,16 +361,14 @@ Page({
   doSearch() {
     this.setData({
       searchText: this.data.inputText
-    });
-    this.applyFilters();
+    }, () => this.applyFilters());
   },
 
   clearSearch() {
     this.setData({
       inputText: "",
       searchText: ""
-    });
-    this.applyFilters();
+    }, () => this.applyFilters());
   },
 
   toggleDropdown(event) {
@@ -317,14 +385,12 @@ Page({
   onDropdownSelect(event) {
     const { key, index } = event.currentTarget.dataset;
     const idx = Number(index);
-    if (key === "owner") {
-      this.setData({ ownerIndex: idx, activeDropdown: "" });
-    } else if (key === "status") {
-      this.setData({ statusIndex: idx, activeDropdown: "" });
-    } else if (key === "role") {
-      this.setData({ roleIndex: idx, activeDropdown: "" });
-    }
-    this.applyFilters();
+    const nextData = { activeDropdown: "" };
+    if (key === "owner") nextData.ownerIndex = idx;
+    if (key === "status") nextData.statusIndex = idx;
+    if (key === "role") nextData.roleIndex = idx;
+    if (key === "ip") nextData.ipIndex = idx;
+    this.setData(nextData, () => this.applyFilters());
   },
 
   toggleMultiSelect() {
@@ -333,15 +399,13 @@ Page({
         multiSelect: false,
         selectedIds: [],
         allSelectableChecked: false
-      });
-      this.applyFilters();
+      }, () => this.applyFilters());
       return;
     }
 
     this.setData({
       multiSelect: true
-    });
-    this.applyFilters();
+    }, () => this.applyFilters());
   },
 
   handleCardTap(event) {
@@ -358,7 +422,7 @@ Page({
   },
 
   toggleSelectionById(id) {
-    const target = this.data.filteredProducts.find((item) => item.id === id);
+    const target = (this._filteredProducts || []).find((item) => item.id === id);
     if (!target || !target.selectable) {
       wx.showToast({
         title: "已售出或已结算商品不支持批量操作",
@@ -376,12 +440,11 @@ Page({
 
     this.setData({
       selectedIds: Array.from(selectedSet)
-    });
-    this.applyFilters();
+    }, () => this.applyFilters());
   },
 
   toggleSelectAll() {
-    const selectableIds = this.data.filteredProducts.filter((item) => item.selectable).map((item) => item.id);
+    const selectableIds = (this._filteredProducts || []).filter((item) => item.selectable).map((item) => item.id);
     if (!selectableIds.length) {
       wx.showToast({
         title: "当前列表没有可批量操作的商品",
@@ -394,15 +457,13 @@ Page({
       const remaining = this.data.selectedIds.filter((id) => !selectableIds.includes(id));
       this.setData({
         selectedIds: remaining
-      });
+      }, () => this.applyFilters());
     } else {
       const merged = Array.from(new Set(this.data.selectedIds.concat(selectableIds)));
       this.setData({
         selectedIds: merged
-      });
+      }, () => this.applyFilters());
     }
-
-    this.applyFilters();
   },
 
   handleBatchDelete() {
@@ -414,46 +475,52 @@ Page({
       return;
     }
 
-    wx.showModal({
-      title: "确认删除",
-      content: "确认删除所选商品吗？删除后不可恢复。",
-      success: async ({ confirm }) => {
-        if (!confirm) {
-          return;
-        }
+    this.setData({ deleteModalVisible: true });
+  },
 
-        try {
-          await productsRepository.deleteProducts(this.data.selectedIds);
-          await addOperationLog({
-            title: "批量删除商品",
-            target: `${this.data.selectedIds.length} 件商品`,
-            type: "商品",
-            note: this.data.selectedIds.slice(0, 5).join("、")
-          });
-          wx.showToast({
-            title: "删除成功",
-            icon: "success"
-          });
-          this.setData({
-            multiSelect: false,
-            selectedIds: []
-          });
-          await this.loadProducts();
-        } catch (error) {
-          await addOperationLog({
-            title: "批量删除商品",
-            target: `${this.data.selectedIds.length} 件商品`,
-            type: "商品",
-            note: formatFailureContext(error, this.data.selectedIds.slice(0, 5).join("、")),
-            success: false
-          });
-          wx.showToast({
-            title: "删除失败，请重试",
-            icon: "none"
-          });
-        }
-      }
-    });
+  closeDeleteModal() {
+    if (this.data.deletingProducts) return;
+    this.setData({ deleteModalVisible: false });
+  },
+
+  noop() {},
+
+  async confirmBatchDelete() {
+    if (this.data.deletingProducts) return;
+    const selectedIds = this.data.selectedIds.slice();
+    if (!selectedIds.length) {
+      this.setData({ deleteModalVisible: false });
+      return;
+    }
+
+    this.setData({ deletingProducts: true });
+    try {
+      await productsRepository.deleteProducts(selectedIds);
+      await addOperationLog({
+        title: "批量删除商品",
+        target: `${selectedIds.length} 件商品`,
+        type: "商品",
+        note: selectedIds.slice(0, 5).join("、")
+      });
+      this.setData({
+        deleteModalVisible: false,
+        deletingProducts: false,
+        multiSelect: false,
+        selectedIds: []
+      });
+      wx.showToast({ title: "删除成功", icon: "success" });
+      await this.loadProducts();
+    } catch (error) {
+      await addOperationLog({
+        title: "批量删除商品",
+        target: `${selectedIds.length} 件商品`,
+        type: "商品",
+        note: formatFailureContext(error, selectedIds.slice(0, 5).join("、")),
+        success: false
+      });
+      this.setData({ deletingProducts: false });
+      wx.showToast({ title: "删除失败，请重试", icon: "none" });
+    }
   },
 
   handleBatchStatus() {
@@ -471,7 +538,7 @@ Page({
   },
 
   getSelectedProducts() {
-    return this.data.allProducts.filter((item) => this.data.selectedIds.includes(item.id));
+    return (this._allProducts || []).filter((item) => this.data.selectedIds.includes(item.id));
   },
 
   handleBatchUp() {

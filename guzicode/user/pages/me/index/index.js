@@ -16,6 +16,8 @@ Page({
   },
 
   async onShow() {
+    const tabBar = typeof this.getTabBar === "function" ? this.getTabBar() : null;
+    if (tabBar) tabBar.setData({ selected: 1 });
     const current = session.getSession();
     if (!current) {
       wx.reLaunch({ url: "/auth/pages/login/login" });

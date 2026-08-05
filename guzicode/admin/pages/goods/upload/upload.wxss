@@ -140,6 +140,14 @@
   padding-bottom: 100%;
   border-radius: 20rpx;
   overflow: hidden;
+  transition: transform 120ms ease, opacity 120ms ease, box-shadow 120ms ease;
+}
+
+.photo-item--dragging {
+  z-index: 5;
+  opacity: 0.78;
+  transform: scale(1.06);
+  box-shadow: 0 12rpx 28rpx rgba(53, 84, 120, 0.28);
 }
 
 .photo-item image,

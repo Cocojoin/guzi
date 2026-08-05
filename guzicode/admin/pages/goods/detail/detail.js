@@ -4,6 +4,8 @@ const usersRepository = require("../../../../utils/usersRepository");
 const { isCloudFileId } = require("../../../../utils/cloudFile");
 const { addOperationLog, formatFailureContext } = require("../../../../utils/adminSettings");
 const { formatRatePercent, getUserRateFraction } = require("../../../../utils/consignmentRate");
+const dataAccessService = require("../../../../utils/dataAccessService");
+const { reconcileDatabaseInventory } = require("../../../../utils/settlementPresentation");
 
 function fmtMoneyInput(value) {
   return Number(value || 0).toFixed(2);
@@ -62,16 +64,38 @@ Page({
         return;
       }
 
-      const productView = buildProductCard(product);
-      const ownerPresentation = await this.getOwnerPresentation(product);
+      const settlementRecords = await dataAccessService.fetchAll("settlement_records");
+      const inventory = reconcileDatabaseInventory(product, settlementRecords);
+      const inventoryChanged = Number(product.soldCount || 0) !== inventory.soldCount
+        || Number(product.settledCount || 0) !== inventory.settledCount
+        || JSON.stringify(product.soldBatches || []) !== JSON.stringify(inventory.soldBatches || []);
+      let currentProduct = product;
+      if (inventoryChanged) {
+        const nextStatus = inventory.remainingCount > 0
+          ? "up"
+          : (inventory.soldCount > 0 ? "sold" : "settled");
+        const updated = await productsRepository.bulkUpdateProducts([{
+          id: product.id,
+          data: {
+            soldCount: inventory.soldCount,
+            settledCount: inventory.settledCount,
+            soldBatches: inventory.soldBatches,
+            status: nextStatus
+          }
+        }]);
+        currentProduct = updated[0] || { ...product, ...inventory, status: nextStatus };
+      }
+
+      const productView = buildProductCard(currentProduct);
+      const ownerPresentation = await this.getOwnerPresentation(currentProduct);
       this.setData({
-        product,
+        product: currentProduct,
         productView,
-        typeLabel: product.type === "自定义" ? (product.customType || "自定义") : (product.type || "周边商品"),
-        purchaseRecordLabel: product.purchaseRecord === "有" ? "有购买记录" : "无购买记录",
+        typeLabel: currentProduct.type === "自定义" ? (currentProduct.customType || "自定义") : (currentProduct.type || "周边商品"),
+        purchaseRecordLabel: currentProduct.purchaseRecord === "有" ? "有购买记录" : "无购买记录",
         ownerDisplayName: ownerPresentation.displayName,
         ownerCommissionRateText: ownerPresentation.rateText,
-        logs: product.logs || []
+        logs: currentProduct.logs || []
       });
     } catch (error) {
       wx.showToast({

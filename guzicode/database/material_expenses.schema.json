@@ -2,6 +2,8 @@
   "collectionName": "material_expenses",
   "description": "材料支出记录，存储包装耗材等支出",
   "fields": [
+    { "name": "name", "type": "string", "required": false, "description": "统一支出名称，兼容旧数据 itemName" },
+    { "name": "supplier", "type": "string", "required": false, "description": "供应商或支出对象" },
     {
       "name": "itemName",
       "type": "string",

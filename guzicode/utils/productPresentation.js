@@ -1,24 +1,29 @@
 const PLATFORM_OPTIONS = ["拼多多", "淘宝/天猫", "小红书"];
 
-function getRemainingCount(product) {
-  return Math.max(
-    0,
-    Number(product.totalQuantity || 0)
-      - Number(product.soldCount || 0)
-      - Number(product.settledCount || 0)
+function getInventoryCounts(product) {
+  const totalQuantity = Math.max(0, Number(product && product.totalQuantity || 0));
+  const settledCount = Math.min(totalQuantity, Math.max(0, Number(product && product.settledCount || 0)));
+  const soldCount = Math.min(
+    Math.max(0, totalQuantity - settledCount),
+    Math.max(0, Number(product && product.soldCount || 0))
   );
+  return {
+    totalQuantity,
+    soldCount,
+    settledCount,
+    remainingCount: Math.max(0, totalQuantity - soldCount - settledCount)
+  };
+}
+
+function getRemainingCount(product) {
+  return getInventoryCounts(product).remainingCount;
 }
 
 function getDisplayStatus(product) {
-  const totalQuantity = Number(product.totalQuantity || 0);
-  const remainingCount = getRemainingCount(product);
-
-  if (product.status === "settled") {
-    return "sold";
-  }
+  const { totalQuantity, soldCount, remainingCount } = getInventoryCounts(product);
 
   if (remainingCount <= 0 && totalQuantity > 0) {
-    return "sold";
+    return soldCount > 0 ? "sold" : "settled";
   }
 
   if (product.status === "down") {
@@ -32,7 +37,8 @@ function getStatusMeta(status) {
   const statusMap = {
     down: { label: "已下架", className: "status-pill--down" },
     up: { label: "已上架", className: "status-pill--up" },
-    sold: { label: "已售出", className: "status-pill--sold" }
+    sold: { label: "已售出", className: "status-pill--sold" },
+    settled: { label: "已结算", className: "status-pill--settled" }
   };
 
   return statusMap[status] || statusMap.down;
@@ -99,15 +105,12 @@ function hasDuplicatePlatforms(links) {
 }
 
 function buildProductCard(product) {
+  const inventory = getInventoryCounts(product);
   const displayStatus = getDisplayStatus(product);
   const statusMeta = getStatusMeta(displayStatus);
   const qualityMeta = getQualityMeta(product.quality);
-  const remainingCount = getRemainingCount(product);
-  const totalQuantity = Math.max(0, Number(product.totalQuantity || 0));
-  const soldQuantity = Math.max(
-    0,
-    Number(product.soldCount || 0) + Number(product.settledCount || 0)
-  );
+  const { totalQuantity, soldCount, settledCount, remainingCount } = inventory;
+  const soldQuantity = soldCount + settledCount;
   const soldProgressPercent = totalQuantity > 0
     ? Math.min(100, Math.max(0, (soldQuantity / totalQuantity) * 100))
     : 0;
@@ -129,6 +132,8 @@ function buildProductCard(product) {
     priceText: formatPrice(product.price),
     unitPriceText: `¥${Number(product.price || 0)} /件`,
     totalQuantity,
+    soldCount,
+    settledCount,
     soldQuantity,
     soldProgressPercent,
     remainingCount,
@@ -142,6 +147,7 @@ module.exports = {
   buildTitle,
   formatPrice,
   getDisplayStatus,
+  getInventoryCounts,
   getQualityMeta,
   getRemainingCount,
   getStatusMeta,

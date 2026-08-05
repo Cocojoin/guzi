@@ -71,7 +71,7 @@ function normalizeSoldBatches(product) {
 }
 
 function getPendingSoldQuantity(product) {
-  return Math.max(0, Number(product && product.soldCount || 0) - Number(product && product.settledCount || 0));
+  return Math.max(0, Number(product && product.soldCount || 0));
 }
 
 function ensurePendingSoldBatches(product, fallbackRateFraction) {

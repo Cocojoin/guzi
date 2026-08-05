@@ -8,7 +8,7 @@
 - `users.init.import.json`：微信开发者工具可选择的 JSON Lines 导入文件，当前包含 1 条管理员账号
 - `users.indexes.json`：索引建议，包含账号唯一索引和昵称唯一键索引
 - `products.schema.json` / `settlement_records.schema.json`：商品和结算记录字段设计
-- `material_expenses.schema.json` / `logistics_expenses.schema.json` / `tech_service_expenses.schema.json`：统计页支出集合字段设计
+- `material_expenses.schema.json` / `logistics_expenses.schema.json` / `tech_service_expenses.schema.json` / `other_expenses.schema.json`：统计页支出集合字段设计
 - `admin_operation_logs.schema.json`：管理端操作日志字段设计
 - `shop_channels.schema.json`：管理端店铺配置与客服模块配置
 - `shop_channels.init.import.json`：`shop_channels` 的微信导入用 JSON Lines 文件
@@ -27,6 +27,7 @@
 | `material_expenses` | 材料支出 |
 | `logistics_expenses` | 物流支出 |
 | `tech_service_expenses` | 技术服务支出 |
+| `other_expenses` | 其他支出 |
 | `admin_operation_logs` | 管理端操作日志 |
 | `shop_channels` | 购买店铺配置、客服模块开关 |
 
@@ -97,6 +98,7 @@
 3. 创建 `material_expenses`
 4. 创建 `logistics_expenses`
 5. 创建 `tech_service_expenses`
+6. 创建 `other_expenses`
 6. 创建 `admin_operation_logs`
 7. 创建 `shop_channels`
 
@@ -105,6 +107,7 @@
 - `tech_service_expenses`
 - `material_expenses`
 - `logistics_expenses`
+- `other_expenses`
 
 如果还想去掉控制台里操作日志缺失告警，再补建：
 

@@ -1,0 +1,5 @@
+{
+  "collectionName": "other_expenses",
+  "description": "其他支出记录",
+  "permissions": { "read": "admin", "write": "admin" }
+}

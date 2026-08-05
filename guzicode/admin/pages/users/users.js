@@ -3,8 +3,9 @@ const SETTLEMENT_RECORDS_COLLECTION = "settlement_records";
 const { addOperationLog, formatFailureContext } = require("../../../utils/adminSettings");
 const { navigateAdminRoot } = require("../../../utils/adminNavigation");
 const { debounce } = require("../../../utils/debounce");
-const { getUserRateFraction, normalizeRateFraction, normalizeSoldBatches } = require("../../../utils/consignmentRate");
-const { buildPendingSettlementItems } = require("../../../utils/settlementPresentation");
+const { getUserRateFraction, normalizeRateFraction } = require("../../../utils/consignmentRate");
+const { buildDatabasePendingSettlementItems } = require("../../../utils/settlementPresentation");
+const { getInventoryCounts } = require("../../../utils/productPresentation");
 const { ensureCloudImages } = require("../../../utils/cloudFile");
 const dataAccessService = require("../../../utils/dataAccessService");
 const productsRepository = require("../../../utils/productsRepository");
@@ -48,6 +49,23 @@ function formatCompactDate(value) {
   return `${date.getFullYear()}${pad2(date.getMonth() + 1)}${pad2(date.getDate())}`;
 }
 
+function formatDateInput(value) {
+  const date = new Date(value || Date.now());
+  if (Number.isNaN(date.getTime())) return "";
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+}
+
+function formatMonthLabel(value) {
+  const match = String(value || "").match(/^(\d{4})-(\d{2})$/);
+  return match ? `${match[1]}年${Number(match[2])}月` : "选择月份";
+}
+
+function startOfDay(value) {
+  const date = new Date(value);
+  date.setHours(0, 0, 0, 0);
+  return date;
+}
+
 function buildDraftSettlementNo(user, now = Date.now()) {
   const datePart = formatCompactDate(now);
   const userPart = String((user && (user.id || user._id || user.account)) || "").replace(/\W/g, "").slice(-4).padStart(4, "0");
@@ -73,6 +91,16 @@ function diffDaysFromNow(value) {
   return diff >= 0 ? Math.floor(diff / (24 * 60 * 60 * 1000)) : 0;
 }
 
+function formatRegisteredDuration(value) {
+  const start = new Date(value || 0);
+  if (Number.isNaN(start.getTime())) return "-";
+  const days = Math.max(0, Math.floor((Date.now() - start.getTime()) / 86400000));
+  const years = Math.floor(days / 365);
+  const months = Math.floor((days % 365) / 30);
+  const remainDays = (days % 365) % 30;
+  return `${years} 年 ${months} 个月 ${remainDays} 天`;
+}
+
 function pickLastActiveAt(user) {
   return (
     user.lastLoginAt ||
@@ -93,6 +121,14 @@ function normalizeText(value) {
   return String(value || "").trim();
 }
 
+function maskContact(value) {
+  const text = normalizeText(value);
+  if (!text) return "-";
+  if (/^1\d{10}$/.test(text)) return `${text.slice(0, 3)}****${text.slice(-4)}`;
+  if (text.length <= 4) return text;
+  return `${text.slice(0, 2)}***${text.slice(-2)}`;
+}
+
 function productBelongsToUser(product, user) {
   if (!product || !user) {
     return false;
@@ -100,8 +136,8 @@ function productBelongsToUser(product, user) {
 
   const productOwnerUserId = normalizeText(product.ownerUserId);
   const userId = normalizeText(user.id || user._id);
-  if (productOwnerUserId && userId && productOwnerUserId === userId) {
-    return true;
+  if (productOwnerUserId) {
+    return Boolean(userId && productOwnerUserId === userId);
   }
 
   const productOwner = normalizeText(product.owner);
@@ -175,7 +211,12 @@ Page({
       { id: "userDetailSaved", label: "详情已保存" },
       { id: "userGoods", label: "用户商品" },
       { id: "userGoodsFilters", label: "筛选下拉" },
+      { id: "salesAnalysis", label: "销售数据分析" },
+      { id: "pendingAnalysis", label: "待结算详情" },
+      { id: "pendingItemDetail", label: "明细详情" },
+      { id: "settlementDates", label: "选择结算日期" },
       { id: "soldGoods", label: "待结算" },
+      { id: "settlementUsers", label: "待结算用户" },
       { id: "settlement", label: "结算" },
       { id: "settledList", label: "已结算" },
       { id: "settledDetail", label: "结算详情" },
@@ -183,9 +224,29 @@ Page({
       { id: "emptyUser", label: "空态" }
     ],
     currentView: "userList",
+    analysisRange: "30",
+    analysisCustomStart: "",
+    analysisCustomEnd: "",
+    selectedSettlementMonth: formatDateInput(new Date()).slice(0, 7),
+    selectedSettlementMonthText: formatMonthLabel(formatDateInput(new Date()).slice(0, 7)),
+    salesMetrics: { pendingPayable: "0.00", settledGross: "0.00", settledPayable: "0.00", actualSales: "0.00", platformIncome: "0.00", pendingPlatform: "0.00", settledCommission: "0.00", pendingCommission: "0.00", pendingItems: 0, settledItems: 0 },
+    analysisPendingItems: [],
+    analysisSettledRecords: [],
+    pendingItemDetail: null,
+    settlementDateGroups: [],
     // 用户商品筛选
-    userGoodsStatusOptions: ["全部状态", "已上架", "已下架", "已售出"],
+    userGoodsStatusOptions: ["全部状态", "已上架", "已下架", "已售出", "已结算"],
     userGoodsStatusIndex: 0,
+    userGoodsRoleOptions: ["角色"],
+    userGoodsRoleIndex: 0,
+    userGoodsTypeOptions: ["类型"],
+    userGoodsTypeIndex: 0,
+    userGoodsIpOptions: ["全部 IP"],
+    userGoodsIpIndex: 0,
+    userGoodsTab: "all",
+    userGoodsCounts: { all: 0, up: 0, sold: 0, settled: 0, down: 0 },
+    userGoodsBatchMode: false,
+    selectedGoodsIds: [],
     activeDropdown: null,
     filteredUserGoodsItems: [],
     loadingUsers: true,
@@ -205,18 +266,36 @@ Page({
     userGoodsKeyword: "",
     users: [],
     filteredUsers: [],
+    userSummary: { total: 0, consigning: 0, disabled: 0, todayAdded: 0 },
     currentUser: null,
     userGoodsItems: [],
     networkOnline: true,
     pageError: "",
     soldItems: [],
+    soldGoodsExpanded: false,
+    soldSummaryExpanded: true,
+    settlementEntryFromStats: false,
+    pendingUserKeyword: "",
+    pendingUsers: [],
+    filteredPendingUsers: [],
+    pendingTotalAmount: "0.00",
+    pendingTotalUsers: 0,
+    pendingTotalGoods: 0,
+    pendingTotalOrders: 0,
     selectedSoldCount: 0,
     soldTotalPayable: "0.00",
+    soldTotalGross: "0.00",
+    soldTotalActualIncome: "0.00",
+    soldTotalSpreadText: "+ ¥0.00",
+    soldTotalSpreadClass: "money-text-positive",
+    soldTotalCommission: "0.00",
     settlementItems: [],
       settlementGross: "0.00",
       settlementCommission: "0.00",
       settlementPayable: "0.00",
       settlementActualIncome: "",
+      settlementSpreadText: "+ ¥0.00",
+      settlementSpreadClass: "money-text-positive",
       settlementVouchers: [],
       settledRecords: [],
     settledDetail: null,
@@ -268,7 +347,18 @@ Page({
     const navBarHeight = menuBtn ? menuBtn.height + capGap : 44;
     const contentPaddingTop = statusBarHeight + navBarHeight;
     this._skipNextOnShowRefresh = true;
-    this.setData({ statusBarHeight, navBarHeight, contentPaddingTop, _pageAlive: true });
+    const initialView = String(options.view || "").trim() === "settlementUsers"
+      ? "settlementUsers"
+      : "userList";
+    this.setData({
+      statusBarHeight,
+      navBarHeight,
+      contentPaddingTop,
+      _pageAlive: true,
+      currentView: initialView,
+      settlementEntryFromStats: initialView === "settlementUsers",
+      ...this.getViewCopy(initialView)
+    });
     this.bindNetworkStatus();
     await this.loadUsersFromDb();
     this.migrateProductOwnerLinks().catch((e) => {
@@ -279,7 +369,6 @@ Page({
       this.setData({ userListKeyword: keyword });
       this.applyRoleFilter();
     }
-    this.setData(this.getViewCopy(this.data.currentView));
     await this.restoreViewFromOptions(options);
     this.setData({ _onLoadCompleted: true });
   },
@@ -324,6 +413,10 @@ Page({
     // 刷新用户数据和统计
     await this.loadUsersFromDb();
     // 如果当前有选中的用户，重新加载该用户的详细数据
+    if (this.data.currentView === "settlementUsers") {
+      await this.loadPendingSettlementUsers();
+      return;
+    }
     if (this.data.currentUser && this.data.currentView !== 'userList') {
       const updatedUser = this.data.users.find((u) => u.id === this.data.currentUser.id) || null;
       if (updatedUser) {
@@ -336,6 +429,8 @@ Page({
         await this.loadSoldItemsForCurrentUser();
       } else if (this.data.currentView === 'settledList') {
         await this.loadSettledRecordsForCurrentUser();
+      } else if (["salesAnalysis", "pendingAnalysis", "pendingItemDetail", "settlementDates"].includes(this.data.currentView)) {
+        await this.loadSalesAnalysis();
       } else if (this.data.currentView === 'userDetail') {
         await this.refreshCurrentUserDetailStats();
       }
@@ -400,20 +495,24 @@ Page({
         usersRepository.listUsers(),
         this.fetchAll(PRODUCTS_COLLECTION)
       ]);
-      const idByAccount = {};
-      const idByNickname = {};
+      const idsByAccount = {};
+      const idsByNickname = {};
       users.forEach((u) => {
         const account = String(u.account || "").trim();
         const nickname = String(u.nickname || "").trim();
-        if (account) idByAccount[account] = u._id;
-        if (nickname) idByNickname[nickname] = u._id;
+        if (account) idsByAccount[account] = [...(idsByAccount[account] || []), u._id];
+        if (nickname) idsByNickname[nickname] = [...(idsByNickname[nickname] || []), u._id];
       });
       const targets = products.filter((p) => !p.ownerUserId && p.owner);
       if (!targets.length) return;
       await Promise.all(
         targets.map((p) => {
           const owner = String(p.owner || "").trim();
-          const ownerUserId = idByNickname[owner] || idByAccount[owner] || "";
+          const accountMatches = idsByAccount[owner] || [];
+          const nicknameMatches = idsByNickname[owner] || [];
+          const ownerUserId = accountMatches.length === 1
+            ? accountMatches[0]
+            : (nicknameMatches.length === 1 ? nicknameMatches[0] : "");
           if (!ownerUserId) return Promise.resolve();
           return dataAccessService.updateDocById(PRODUCTS_COLLECTION, p._id, {
             ownerUserId,
@@ -452,23 +551,36 @@ Page({
             nickname,
             account: String(u.account || ""),
             contact: String(u.contactWechat || u.contactMobile || ""),
+            displayContact: maskContact(u.contactWechat || u.contactMobile),
             rate: Number.isFinite(ratePercent) ? ratePercent : 0,
             canConsign: !!u.isAgentEnabled,
             goodsCount: 0,
             soldCount: 0,
+            pendingSettlementCount: 0,
+            settledGoodsCount: 0,
             settledCount: 0,
-            metaTop: `账号 ${String(u.account || "-")}`,
-            metaBottom: lastLoginText ? `最后一次登录时间 ${lastLoginText}` : "最后一次登录时间 暂无记录",
+            metaTop: `账号　${String(u.account || "-")}`,
+            metaBottom: `联系方式　${maskContact(u.contactWechat || u.contactMobile)}`,
             lastLoginText,
+            registeredAtText: formatDateTimeLabel(u.createdAt || u.registeredAt),
+            registeredDurationText: formatRegisteredDuration(u.createdAt || u.registeredAt),
+            lastLoginAtText: lastActiveAt ? formatDateTimeLabel(lastActiveAt) : "暂无记录",
             lastActiveAt,
             inactiveDays,
-            badge: roleType === "consignment" ? "寄售" : "普通",
-            badgeClass: roleType === "consignment" ? "status-pill" : "status-pill status-pill--normal",
-            cardClass: roleType === "consignment" ? "list-card--consignment" : "list-card--normal"
+            badge: u.isAgentEnabled ? "寄售用户" : "普通用户",
+            badgeClass: u.isAgentEnabled ? "status-pill status-pill--consignment-user" : "status-pill status-pill--normal",
+            cardClass: u.isAgentEnabled ? "list-card--consignment" : "list-card--normal"
           };
         });
       const selectedUserIds = this.data.selectedUserIds.filter((id) => users.some((item) => item.id === id));
-      this.setData({ users, selectedUserIds, loadingUsers: false, usersLoaded: true });
+      const today = formatDateLabel(Date.now());
+      const userSummary = {
+        total: users.length,
+        consigning: users.filter((item) => item.canConsign).length,
+        disabled: users.filter((item) => !item.canConsign).length,
+        todayAdded: users.filter((item) => formatDateLabel(item.createdAt) === today).length
+      };
+      this.setData({ users, userSummary, selectedUserIds, loadingUsers: false, usersLoaded: true });
       this.applyRoleFilter();
       this.refreshUserStats().catch((error) => {
         console.warn("refreshUserStats skipped:", error && error.message);
@@ -483,6 +595,15 @@ Page({
   async restoreViewFromOptions(options = {}) {
     const userId = String(options.userId || "").trim();
     const target = String(options.view || "").trim();
+    if (target === "settlementUsers") {
+      this.setData({
+        currentView: "settlementUsers",
+        settlementEntryFromStats: true,
+        ...this.getViewCopy("settlementUsers")
+      });
+      await this.loadPendingSettlementUsers();
+      return;
+    }
     if (!userId) {
       return;
     }
@@ -530,19 +651,158 @@ Page({
   },
 
   async refreshUserStats() {
-    const products = await productsRepository.getAllProducts();
+    const [products, settlementRecords] = await Promise.all([
+      productsRepository.getAllProducts(),
+      this.fetchAll(SETTLEMENT_RECORDS_COLLECTION)
+    ]);
     const users = (this.data.users || []).map((user) => {
       const matched = products.filter((p) => productBelongsToUser(p, user));
+      const userSettlementRecords = settlementRecords.filter((record) => String(record.userId || "") === String(user.id || ""));
       const goodsCount = matched.reduce((s, p) => s + Number(p.totalQuantity || 0), 0);
-      const soldCount = matched.reduce((s, p) => s + Math.max(0, Number(p.soldCount || 0) - Number(p.settledCount || 0)), 0);
-      const settledCount = matched.reduce((s, p) => s + Number(p.settledCount || 0), 0);
-      return { ...user, goodsCount, soldCount, settledCount };
+      const pendingSettlementCount = matched.reduce((s, p) => s + getInventoryCounts(p).soldCount, 0);
+      const settledGoodsCount = userSettlementRecords.reduce((sum, record) => sum + Number(record.items || 0), 0);
+      const soldCount = pendingSettlementCount + settledGoodsCount;
+      const settledCount = userSettlementRecords.length;
+      const onSaleCount = matched.reduce((sum, product) => {
+        if (product.status !== "up") return sum;
+        return sum + getInventoryCounts(product).remainingCount;
+      }, 0);
+      const cumulativeSales = userSettlementRecords.reduce((sum, record) => sum + Number(record.actualIncome || 0), 0);
+      const settledGross = userSettlementRecords.reduce((sum, record) => sum + Number(record.gross || 0), 0);
+      const settledCommission = userSettlementRecords.reduce((sum, record) => sum + Number(record.commission || 0), 0);
+      const settledPayable = userSettlementRecords.reduce((sum, record) => sum + Number(record.payable || 0), 0);
+      const pendingAmount = matched.reduce((sum, product) => {
+        const pendingQuantity = getInventoryCounts(product).soldCount;
+        return sum + calcPayableAmount(product.price, pendingQuantity, getUserRateFraction(user));
+      }, 0);
+      const now = new Date();
+      const currentMonthSales = userSettlementRecords.reduce((sum, record) => {
+        const date = new Date(record.createdAt || record.date || 0);
+        if (Number.isNaN(date.getTime()) || date.getFullYear() !== now.getFullYear() || date.getMonth() !== now.getMonth()) return sum;
+        return sum + Number(record.actualIncome || 0);
+      }, 0);
+      return {
+        ...user,
+        goodsCount,
+        onSaleCount,
+        soldCount,
+        pendingSettlementCount,
+        settledGoodsCount,
+        settledCount,
+        cumulativeSalesText: fmt2(cumulativeSales),
+        settledGrossText: fmt2(settledGross),
+        settledCommissionText: fmt2(settledCommission),
+        settledPayableText: fmt2(settledPayable),
+        pendingAmountText: fmt2(pendingAmount),
+        currentMonthSalesText: fmt2(currentMonthSales)
+      };
     });
-    this.setData({ users });
+    this.setData({ users }, () => this.applyRoleFilter());
     if (this.data.currentUser) {
       const currentUser = users.find((u) => u.id === this.data.currentUser.id) || null;
       this.setData({ currentUser });
     }
+  },
+
+  async loadPendingSettlementUsers() {
+    try {
+      this.clearPageError();
+      const [products, settlementRecords] = await Promise.all([
+        productsRepository.getAllProducts({ forceRefresh: true }),
+        this.fetchAll(SETTLEMENT_RECORDS_COLLECTION)
+      ]);
+      const users = this.data.users || [];
+      const usersById = new Map();
+      const usersByOwner = new Map();
+      users.forEach((user) => {
+        const userId = normalizeText(user.id || user._id);
+        const nickname = normalizeText(user.nickname || user.name);
+        const account = normalizeText(user.account);
+        if (userId) usersById.set(userId, user);
+        if (nickname) usersByOwner.set(nickname, user);
+        if (account) usersByOwner.set(account, user);
+      });
+
+      const pendingGroups = new Map();
+      (products || []).forEach((product) => {
+        if (!Array.isArray(product && product.soldBatches) || !product.soldBatches.length) return;
+        const ownerUserId = normalizeText(product.ownerUserId);
+        const owner = normalizeText(product.owner);
+        const matchedUser = ownerUserId
+          ? (usersById.get(ownerUserId) || null)
+          : (usersByOwner.get(owner) || null);
+        const groupKey = normalizeText(matchedUser && (matchedUser.id || matchedUser._id))
+          || ownerUserId
+          || (owner ? `legacy:${owner}` : `product:${product._id || product.id}`);
+        const user = matchedUser || {
+          id: ownerUserId || groupKey,
+          _id: ownerUserId || "",
+          nickname: owner || "未关联用户",
+          name: owner || "未关联用户",
+          account: "",
+          initial: (owner || "未").slice(0, 1),
+          rate: 0,
+          platformRate: 0
+        };
+        const items = buildDatabasePendingSettlementItems(product, settlementRecords, getUserRateFraction(user));
+        if (!items.length) return;
+        const current = pendingGroups.get(groupKey) || { user, items: [] };
+        current.items.push(...items);
+        pendingGroups.set(groupKey, current);
+      });
+
+      const pendingUsers = Array.from(pendingGroups.values()).map(({ user, items }) => {
+        const goodsCount = items.reduce((sum, item) => sum + Number(item.soldQty || 0), 0);
+        const orderKeys = new Set(items.map((item) => String(item.orderId || `${item.id || item.productId}-${item.batchIndex}`)));
+        const payable = items.reduce((sum, item) => sum + Number(item.payableAmount || 0), 0);
+        return {
+          ...user,
+          pendingItems: items,
+          pendingGoodsCount: goodsCount,
+          pendingOrderCount: orderKeys.size,
+          pendingPayable: payable,
+          pendingPayableText: fmt2(payable),
+          avatarUrl: user.avatarUrl || user.avatar || ""
+        };
+      }).sort((left, right) => right.pendingPayable - left.pendingPayable || String(left.nickname || "").localeCompare(String(right.nickname || "")));
+      this.setData({
+        pendingUsers,
+        pendingTotalAmount: fmt2(pendingUsers.reduce((sum, user) => sum + user.pendingPayable, 0)),
+        pendingTotalUsers: pendingUsers.length,
+        pendingTotalGoods: pendingUsers.reduce((sum, user) => sum + user.pendingGoodsCount, 0),
+        pendingTotalOrders: pendingUsers.reduce((sum, user) => sum + user.pendingOrderCount, 0)
+      });
+      this.applyPendingUserFilter();
+    } catch (error) {
+      this.handlePageError(error, "待结算用户加载失败");
+      this.setData({ pendingUsers: [], filteredPendingUsers: [] });
+    }
+  },
+
+  applyPendingUserFilter() {
+    const keyword = normalizeText(this.data.pendingUserKeyword).toLowerCase();
+    const filteredPendingUsers = (this.data.pendingUsers || []).filter((user) => {
+      if (!keyword) return true;
+      return String(user.nickname || user.name || user.account || "").toLowerCase().includes(keyword);
+    });
+    this.setData({ filteredPendingUsers });
+  },
+
+  onPendingUserKeywordInput(event) {
+    this.setData({ pendingUserKeyword: event.detail.value || "" }, () => this.applyPendingUserFilter());
+  },
+
+  async openPendingUserDetail(event) {
+    const userId = String(event.currentTarget.dataset.userId || "");
+    const user = (this.data.pendingUsers || []).find((item) => String(item.id) === userId)
+      || (this.data.users || []).find((item) => String(item.id) === userId);
+    if (!user) {
+      wx.showToast({ title: "用户信息已更新", icon: "none" });
+      await this.loadPendingSettlementUsers();
+      return;
+    }
+    this.setData({ currentUser: user, currentView: "soldGoods", ...this.getViewCopy("soldGoods") });
+    await this.loadSoldItemsForCurrentUser();
   },
 
   async refreshCurrentUserDetailStats(options = {}) {
@@ -559,10 +819,12 @@ Page({
     }
 
     const settledRecords = await this.fetchAll(SETTLEMENT_RECORDS_COLLECTION, { userId: currentUser.id });
-    const settledCount = settledRecords.reduce((sum, item) => sum + Number(item.items || 0), 0);
+    const settledGoodsCount = settledRecords.reduce((sum, item) => sum + Number(item.items || 0), 0);
     const mergedUser = {
       ...latestUser,
-      settledCount
+      settledGoodsCount,
+      soldCount: Number(latestUser.pendingSettlementCount || 0) + settledGoodsCount,
+      settledCount: settledRecords.length
     };
     const users = (this.data.users || []).map((item) => (
       item.id === mergedUser.id ? mergedUser : item
@@ -596,11 +858,184 @@ Page({
     if (target === "userGoods" && this.data.currentView !== "userGoods" && this.data.currentView !== "userGoodsFilters") {
       nextData.userGoodsKeyword = "";
     }
+    if (target === "settlementDates") {
+      const month = this.data.selectedSettlementMonth || formatDateInput(new Date()).slice(0, 7);
+      const [year, monthNumber] = month.split("-").map(Number);
+      nextData.analysisRange = "custom";
+      nextData.analysisCustomStart = `${month}-01`;
+      nextData.analysisCustomEnd = formatDateInput(new Date(year, monthNumber, 0));
+    }
     this.setData(nextData);
 
     if (target === "userGoods") await this.loadUserGoodsForCurrentUser();
+    if (["salesAnalysis", "pendingAnalysis", "settlementDates"].includes(target)) await this.loadSalesAnalysis();
     if (target === "soldGoods") await this.loadSoldItemsForCurrentUser();
     if (target === "settledList") await this.loadSettledRecordsForCurrentUser();
+  },
+
+  getAnalysisRangeBounds() {
+    const end = startOfDay(this.data.analysisRange === "custom" && this.data.analysisCustomEnd ? this.data.analysisCustomEnd : new Date());
+    end.setHours(23, 59, 59, 999);
+    let start;
+    if (this.data.analysisRange === "custom") {
+      start = startOfDay(this.data.analysisCustomStart || end);
+    } else {
+      const days = Math.max(1, Number(this.data.analysisRange || 30));
+      start = startOfDay(end);
+      start.setDate(start.getDate() - days + 1);
+    }
+    return { start, end };
+  },
+
+  isInAnalysisRange(value) {
+    const date = new Date(value || 0);
+    if (Number.isNaN(date.getTime())) return false;
+    const { start, end } = this.getAnalysisRangeBounds();
+    return date >= start && date <= end;
+  },
+
+  async switchAnalysisRange(event) {
+    const range = String(event.currentTarget.dataset.range || "30");
+    const next = { analysisRange: range };
+    if (range === "custom" && (!this.data.analysisCustomStart || !this.data.analysisCustomEnd)) {
+      const end = new Date();
+      const start = new Date();
+      start.setDate(start.getDate() - 29);
+      next.analysisCustomStart = formatDateInput(start);
+      next.analysisCustomEnd = formatDateInput(end);
+    }
+    this.setData(next);
+    await this.loadSalesAnalysis();
+  },
+
+  async onAnalysisDateChange(event) {
+    const field = event.currentTarget.dataset.field;
+    if (!field) return;
+    const next = { [field]: event.detail.value, analysisRange: "custom" };
+    const startValue = field === "analysisCustomStart" ? event.detail.value : this.data.analysisCustomStart;
+    const endValue = field === "analysisCustomEnd" ? event.detail.value : this.data.analysisCustomEnd;
+    if (startValue && endValue && new Date(startValue) > new Date(endValue)) {
+      wx.showToast({ title: "开始日期不能晚于结束日期", icon: "none" });
+      return;
+    }
+    this.setData(next);
+    await this.loadSalesAnalysis();
+  },
+
+  async onSettlementMonthChange(event) {
+    const month = event.detail.value;
+    if (!/^\d{4}-\d{2}$/.test(month)) return;
+    const [year, monthNumber] = month.split("-").map(Number);
+    const start = `${month}-01`;
+    const end = formatDateInput(new Date(year, monthNumber, 0));
+    this.setData({ selectedSettlementMonth: month, selectedSettlementMonthText: formatMonthLabel(month), analysisRange: "custom", analysisCustomStart: start, analysisCustomEnd: end });
+    await this.loadSalesAnalysis();
+  },
+
+  async loadSalesAnalysis() {
+    const user = this.data.currentUser;
+    if (!user) return;
+    try {
+      const [products, settledRecords] = await Promise.all([
+        productsRepository.getAllProducts({ forceRefresh: true }),
+        this.fetchAll(SETTLEMENT_RECORDS_COLLECTION, { userId: user.id })
+      ]);
+      const pendingItems = products
+        .filter((product) => productBelongsToUser(product, user) && Array.isArray(product.soldBatches) && product.soldBatches.length > 0)
+        .flatMap((product) => buildDatabasePendingSettlementItems(product, settledRecords, getUserRateFraction(user)))
+        .filter((item) => this.isInAnalysisRange(item.soldTimeText))
+        .map((item, index) => {
+          const saleAmount = Number(item.saleAmount != null ? item.saleAmount : item.totalPrice || 0);
+          const commission = Number(item.totalPrice || 0) * normalizeRateFraction(item.rateFraction);
+          const payable = Number(item.payableAmount || 0);
+          return {
+            ...item,
+            orderNo: `DD${formatCompactDate(item.soldTimeText)}${String(index + 1).padStart(3, "0")}`,
+            commissionText: fmt2(commission),
+            estimatedPlatformText: fmt2(Math.max(0, saleAmount - payable)),
+            saleAmountText: fmt2(saleAmount)
+          };
+        });
+      const filteredSettled = (settledRecords || []).filter((record) => this.isInAnalysisRange(record.createdAt || record.date));
+      const pendingPayable = pendingItems.reduce((sum, item) => sum + Number(item.payableAmount || 0), 0);
+      const pendingCommission = pendingItems.reduce((sum, item) => sum + Number(item.totalPrice || 0) * normalizeRateFraction(item.rateFraction), 0);
+      const settledGross = filteredSettled.reduce((sum, item) => sum + Number(item.gross || 0), 0);
+      const settledCommission = filteredSettled.reduce((sum, item) => sum + Number(item.commission || 0), 0);
+      const settledPayable = filteredSettled.reduce((sum, item) => sum + Number(item.payable || 0), 0);
+      const settledActual = filteredSettled.reduce((sum, item) => sum + Number(item.actualIncome || 0), 0);
+      const pendingPlatform = pendingItems.reduce((sum, item) => sum + Math.max(0, Number(item.saleAmount || 0) - Number(item.payableAmount || 0)), 0);
+      const platformIncome = filteredSettled.reduce((sum, item) => sum + Math.max(0, Number(item.actualIncome || 0) - Number(item.payable || 0)), 0);
+      const settlementDateMap = new Map();
+      filteredSettled.forEach((record) => {
+        const date = String(record.date || formatDateInput(record.createdAt));
+        const current = settlementDateMap.get(date) || { date, amount: 0, items: 0, records: [] };
+        current.amount += Number(record.payable || 0);
+        current.items += Number(record.items || 0);
+        current.records.push(record);
+        settlementDateMap.set(date, current);
+      });
+      const weekdayLabels = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+      const settlementDateGroups = Array.from(settlementDateMap.values()).sort((a, b) => new Date(b.date) - new Date(a.date)).map((item) => ({ ...item, weekday: weekdayLabels[new Date(item.date).getDay()] || "", amountText: fmt2(item.amount) }));
+      this.setData({
+        analysisPendingItems: pendingItems,
+        analysisSettledRecords: filteredSettled,
+        settlementDateGroups,
+        salesMetrics: {
+          pendingPayable: fmt2(pendingPayable),
+          settledGross: fmt2(settledGross),
+          settledPayable: fmt2(settledPayable),
+          actualSales: fmt2(settledActual),
+          platformIncome: fmt2(platformIncome),
+          pendingPlatform: fmt2(pendingPlatform),
+          settledCommission: fmt2(settledCommission),
+          pendingCommission: fmt2(pendingCommission),
+          pendingItems: pendingItems.reduce((sum, item) => sum + Number(item.soldQty || 0), 0),
+          settledItems: filteredSettled.reduce((sum, item) => sum + Number(item.items || 0), 0)
+        }
+      });
+    } catch (error) {
+      this.handlePageError(error, "销售数据加载失败");
+    }
+  },
+
+  openPendingItemDetail(event) {
+    const rowKey = event.currentTarget.dataset.id;
+    const item = (this.data.analysisPendingItems || []).find((entry) => entry.rowKey === rowKey) || null;
+    if (!item) return;
+    this.setData({ pendingItemDetail: item, currentView: "pendingItemDetail", ...this.getViewCopy("pendingItemDetail") });
+  },
+
+  openPendingAnalysisPage() {
+    const user = this.data.currentUser;
+    if (!user || !user.id) return;
+    wx.navigateTo({ url: `/admin/pages/users/pending-analysis/pending-analysis?userId=${encodeURIComponent(user.id)}` });
+  },
+
+  generateSettlementFromAnalysis() {
+    const items = (this.data.analysisPendingItems || []).map((item) => ({ ...item, selected: true }));
+    if (!items.length) return wx.showToast({ title: "当前日期范围暂无待结算商品", icon: "none" });
+    this.setData({ soldItems: items, currentView: "soldGoods", ...this.getViewCopy("soldGoods") });
+    this.recalcSoldSummary();
+  },
+
+  openSettlementDate(event) {
+    const date = event.currentTarget.dataset.date;
+    const group = (this.data.settlementDateGroups || []).find((item) => item.date === date);
+    if (!group || !group.records.length) return;
+    const record = group.records[0];
+    this.setData({ settledRecords: group.records, settledDetailReturnView: "settlementDates" });
+    this.openSettledDetail({ currentTarget: { dataset: { id: record._id || record.id } } });
+  },
+
+  onSettledDetailDateChange(event) {
+    const date = event.detail.value;
+    const source = this.data.analysisSettledRecords && this.data.analysisSettledRecords.length ? this.data.analysisSettledRecords : (this.data.settledRecords || []);
+    const record = source.find((item) => String(item.date || formatDateInput(item.createdAt)) === date);
+    if (!record) {
+      wx.showToast({ title: "该日期暂无结算记录", icon: "none" });
+      return;
+    }
+    this.openSettledDetail({ currentTarget: { dataset: { id: record._id || record.id } } });
   },
 
   openUserDetailById(userId) {
@@ -628,12 +1063,11 @@ Page({
   },
 
   getGoodsStatusMeta(product) {
-    const total = Number(product.totalQuantity || 0);
-    const sold = Number(product.soldCount || 0);
-    const settled = Number(product.settledCount || 0);
-    const remaining = Math.max(0, total - sold - settled);
+    const { totalQuantity: total, soldCount: sold, settledCount: settled, remainingCount: remaining } = getInventoryCounts(product);
     if (remaining <= 0 && total > 0) {
-      return { key: "sold", label: "已售出", className: "goods-status-pill--sold" };
+      return sold > 0
+        ? { key: "sold", label: "已售出", className: "goods-status-pill--sold" }
+        : { key: "settled", label: "已结算", className: "goods-status-pill--settled" };
     }
     if (product.status === "up" || product.status === "down") {
       return product.status === "up"
@@ -658,15 +1092,13 @@ Page({
     
     const userGoodsItems = uniqueProducts.map((p) => {
       const statusMeta = this.getGoodsStatusMeta(p);
-      const totalQuantity = Number(p.totalQuantity || 0);
-      const soldCount = Number(p.soldCount || 0);
-      const settledCount = Number(p.settledCount || 0);
-      const remainQuantity = totalQuantity - soldCount - settledCount;
+      const { totalQuantity, remainingCount: remainQuantity } = getInventoryCounts(p);
       const coverImage = Array.isArray(p.images) ? (p.images[0] || "") : "";
       
       return {
         id: p.id || p._id,
         title: `${p.role || ""} · ${p.series || ""}`.trim(),
+        role: p.role || "-",
         owner: p.owner || "-",
         ip: p.ip || "-",
         totalQuantity,
@@ -683,8 +1115,20 @@ Page({
         status: p.status
       };
     });
+    const uniqueValues = (items) => Array.from(new Set(items.filter((item) => item && item !== "-")));
+    const userGoodsCounts = {
+      all: userGoodsItems.length,
+      up: userGoodsItems.filter((item) => item.statusKey === "up").length,
+      sold: userGoodsItems.filter((item) => item.statusKey === "sold").length,
+      settled: userGoodsItems.filter((item) => item.statusKey === "settled").length,
+      down: userGoodsItems.filter((item) => item.statusKey === "down").length
+    };
     this.setData({
       userGoodsItems,
+      userGoodsCounts,
+      userGoodsRoleOptions: ["角色", ...uniqueValues(userGoodsItems.map((item) => item.role))],
+      userGoodsTypeOptions: ["类型", ...uniqueValues(userGoodsItems.map((item) => item.type))],
+      userGoodsIpOptions: ["全部 IP", ...uniqueValues(userGoodsItems.map((item) => item.ip))],
       viewSubtitle: `${userGoodsItems.length} 件`
     });
     this.applyUserGoodsFilter();
@@ -702,11 +1146,33 @@ Page({
       });
       return;
     }
+    if (this.data.currentView === "settlementUsers") {
+      navigateAdminRoot("/admin/pages/stats/stats");
+      return;
+    }
     if (this.data.currentView === "settledDetail") {
-      this.setData({ currentView: "settledList", ...this.getViewCopy("settledList") });
+      const returnView = this.data.settledDetailReturnView || "settledList";
+      this.setData({ currentView: returnView, settledDetailReturnView: "", ...this.getViewCopy(returnView) });
+      return;
+    }
+    if (this.data.currentView === "pendingItemDetail") {
+      this.setData({ currentView: "pendingAnalysis", ...this.getViewCopy("pendingAnalysis") });
+      return;
+    }
+    if (this.data.currentView === "pendingAnalysis" || this.data.currentView === "settlementDates") {
+      this.setData({ currentView: "salesAnalysis", ...this.getViewCopy("salesAnalysis") });
+      return;
+    }
+    if (this.data.currentView === "salesAnalysis") {
+      this.setData({ currentView: "userDetail", ...this.getViewCopy("userDetail") });
       return;
     }
     if (this.data.currentView === "userGoods" || this.data.currentView === "soldGoods" || this.data.currentView === "settledList") {
+      if (this.data.currentView === "soldGoods" && this.data.settlementEntryFromStats) {
+        this.setData({ currentView: "settlementUsers", currentUser: null, ...this.getViewCopy("settlementUsers") });
+        await this.loadPendingSettlementUsers();
+        return;
+      }
       this.setData({
         currentView: "userDetail",
         ...this.getViewCopy("userDetail")
@@ -732,6 +1198,14 @@ Page({
     wx.navigateTo({
       url: `/admin/pages/goods/detail/detail?id=${id}`
     });
+  },
+
+  handleUserGoodsCardTap(event) {
+    if (this.data.userGoodsBatchMode) {
+      this.toggleGoodsSelection(event);
+      return;
+    }
+    this.goGoodsDetail(event);
   },
 
   handleEditProfile() {
@@ -771,6 +1245,17 @@ Page({
     this.setData({ [`tempData.${field}`]: value, [`errors.${field}`]: "" });
   },
 
+  clearEditContact() {
+    this.setData({ "tempData.contact": "", "errors.contact": "" });
+  },
+
+  adjustEditRate(event) {
+    const delta = Number(event.currentTarget.dataset.delta || 0);
+    const current = Number(this.data.tempData.rate || 0);
+    const next = Math.min(100, Math.max(1, Math.round(current + delta)));
+    this.setData({ "tempData.rate": String(next), "errors.rate": "" });
+  },
+
   async saveEdit() {
     const { editingField, tempData, currentUser } = this.data;
     if (!currentUser) return;
@@ -781,6 +1266,9 @@ Page({
       if (!nickname) {
         hasError = true;
         errors.nickname = "请填写用户昵称";
+      } else if (nickname.length < 2 || !/^[\u4e00-\u9fa5A-Za-z0-9_]+$/.test(nickname)) {
+        hasError = true;
+        errors.nickname = "请输入2–20位中文、英文、数字或下划线";
       }
     }
     if (editingField === "all" || editingField === "contact") {
@@ -788,11 +1276,14 @@ Page({
       if (contact && contact.length > 50) {
         hasError = true;
         errors.contact = "联系方式字数不能超过 50 个";
+      } else if (contact && !/^1\d{10}$/.test(contact.replace(/\s/g, ""))) {
+        hasError = true;
+        errors.contact = "请输入正确的手机号码";
       }
     }
     if ((editingField === "all" || editingField === "rate") && currentUser.roleType === "consignment") {
       const rateNum = Number(tempData.rate);
-      if (!Number.isFinite(rateNum) || rateNum < 0 || rateNum > 100) {
+      if (!Number.isInteger(rateNum) || rateNum < 1 || rateNum > 100) {
         hasError = true;
         errors.rate = "请填写 0-100";
       }
@@ -824,7 +1315,7 @@ Page({
         const ownedProducts = products.filter((item) => productBelongsToUser(item, currentUser));
         await Promise.all(
           ownedProducts.map(async (product) => {
-            const pendingQty = Math.max(0, Number(product.soldCount || 0) - Number(product.settledCount || 0));
+            const pendingQty = Math.max(0, Number(product.soldCount || 0));
             if (!pendingQty) {
               return;
             }
@@ -922,7 +1413,7 @@ Page({
         productsToUpdate = userProducts.filter((p) => {
           const totalQuantity = Number(p.totalQuantity || 0);
           const soldCount = Number(p.soldCount || 0);
-          const remainingCount = Math.max(0, totalQuantity - soldCount);
+          const remainingCount = Math.max(0, totalQuantity - soldCount - Number(p.settledCount || 0));
           return p.status === "up" && remainingCount > 0;
         });
         
@@ -964,7 +1455,7 @@ Page({
     this.showDialog({
       type: "resetPassword",
       title: "重置密码",
-      content: "确认将该用户密码重置为 123456 吗？",
+      content: "确定将该用户的密码重置为默认密码？",
       confirmText: "确认重置"
     });
   },
@@ -1020,6 +1511,7 @@ Page({
     const { dialogType } = this.data;
     if (dialogType === "disableConsign" || dialogType === "enableConsign") return this.doToggleConsignPermission();
     if (dialogType === "resetPassword") return this.doResetPassword();
+    if (dialogType === "deleteUser") return this.doDeleteCurrentUser();
   },
 
   toggleRoleDropdown() {
@@ -1115,6 +1607,37 @@ Page({
     }
 
     this.applyRoleFilter();
+  },
+
+  deleteCurrentUser() {
+    const user = this.data.currentUser;
+    if (!user || !canDeleteUser(user)) {
+      wx.showToast({ title: "当前用户不可删除", icon: "none" });
+      return;
+    }
+    this.showDialog({
+      type: "deleteUser",
+      title: "删除账号",
+      content: "确定要永久删除该用户账号吗？",
+      confirmText: "确认删除"
+    });
+  },
+
+  async doDeleteCurrentUser() {
+    const user = this.data.currentUser;
+    if (!user) return;
+    try {
+      const allProducts = await this.fetchAll(PRODUCTS_COLLECTION);
+      const relatedProducts = allProducts.filter((item) => productBelongsToUser(item, user));
+      await Promise.all(relatedProducts.map((item) => dataAccessService.removeDocById(PRODUCTS_COLLECTION, item._id)));
+      await usersRepository.adminDeleteUsers([user.id]);
+      await addOperationLog({ title: "删除用户账号", target: user.account || user.id, type: "用户", note: `${user.nickname || ""} · 删除关联商品 ${relatedProducts.length} 个` });
+      wx.showToast({ title: "账号已删除", icon: "success" });
+      this.setData({ showConfirmDialog: false, currentView: "userList", currentUser: null, ...this.getViewCopy("userList") });
+      await this.loadUsersFromDb();
+    } catch (error) {
+      this.handlePageError(error, "删除失败，请重试");
+    }
   },
 
   onKeywordInput(event) {
@@ -1216,27 +1739,37 @@ Page({
     if (!user) return;
     try {
       this.clearPageError();
-      const products = await productsRepository.getAllProducts();
+      const [products, settlementRecords] = await Promise.all([
+        productsRepository.getAllProducts({ forceRefresh: true }),
+        this.fetchAll(SETTLEMENT_RECORDS_COLLECTION)
+      ]);
       const soldItems = products
-        .filter((p) => productBelongsToUser(p, user) && Number(p.soldCount || 0) > Number(p.settledCount || 0))
-        .flatMap((p) => buildPendingSettlementItems(p, getUserRateFraction(user)));
-      const soldCount = soldItems.reduce((sum, item) => sum + Number(item.soldQty || 0), 0);
+        .filter((product) => productBelongsToUser(product, user) && Array.isArray(product.soldBatches) && product.soldBatches.length > 0)
+        .flatMap((product) => buildDatabasePendingSettlementItems(
+          product,
+          settlementRecords,
+          getUserRateFraction(user)
+        ));
+      const pendingSettlementCount = soldItems.reduce((sum, item) => sum + Number(item.soldQty || 0), 0);
       const nextCurrentUser = {
         ...this.data.currentUser,
-        soldCount
+        pendingSettlementCount,
+        soldCount: pendingSettlementCount + Number(this.data.currentUser.settledGoodsCount || 0)
       };
       const users = (this.data.users || []).map((item) => (
-        item.id === nextCurrentUser.id ? { ...item, soldCount } : item
+        item.id === nextCurrentUser.id ? { ...item, pendingSettlementCount, soldCount: nextCurrentUser.soldCount } : item
       ));
       this.setData({
         soldItems,
         users,
-        currentUser: nextCurrentUser
+        currentUser: nextCurrentUser,
+        soldGoodsExpanded: false,
+        soldSummaryExpanded: true
       });
       this.recalcSoldSummary();
     } catch (e) {
       this.handlePageError(e, "待结算商品加载失败");
-      this.setData({ soldItems: [], selectedSoldCount: 0, soldTotalPayable: "0.00" });
+      this.setData({ soldItems: [], selectedSoldCount: 0, soldTotalPayable: "0.00", soldTotalActualIncome: "0.00", soldTotalSpreadText: "+ ¥0.00", soldTotalSpreadClass: "money-text-positive" });
     }
   },
 
@@ -1247,72 +1780,31 @@ Page({
       wx.showToast({ title: "未找到商品", icon: "none" });
       return;
     }
+    const isAlreadyListed = item.productStatus === "up";
 
     wx.showModal({
-      title: "确认删除",
-      content: `确认删除「${item.title}」的已出售记录吗？删除后不可恢复。`,
+      title: isAlreadyListed ? "恢复商品数量" : "恢复商品为已上架",
+      content: isAlreadyListed
+        ? `确认将「${item.title}」从待结算中删除吗？待结算售出记录将被撤销，可售数量增加 ${item.soldQty} 件，状态保持已上架。`
+        : `确认将「${item.title}」从待结算中删除并恢复为已上架吗？该商品的待结算售出记录将被撤销。`,
       success: async ({ confirm }) => {
         if (!confirm) return;
-
         try {
-          this.clearPageError();
-          const p = await dataAccessService.getDocById(PRODUCTS_COLLECTION, item.id);
-          if (!p) {
-            wx.showToast({ title: "商品不存在", icon: "none" });
-            return;
-          }
-
-          const totalQuantity = Number(p.totalQuantity || 0);
-          const soldCount = Number(p.soldCount || 0);
-          const settledCount = Number(p.settledCount || 0);
-          const deleteQty = Number(item.soldQty || 0);
-
-          const nextSoldCount = Math.max(0, soldCount - deleteQty);
-          const remainingCount = Math.max(0, totalQuantity - nextSoldCount);
-
-          let nextStatus = p.status;
-          if (nextSoldCount <= 0) {
-            nextStatus = "up";
-          } else if (remainingCount <= 0 && totalQuantity > 0) {
-            nextStatus = "sold";
-          }
-
-          let nextBatches = normalizeSoldBatches(p);
-          if (typeof item.batchIndex === "number" && item.batchIndex >= 0 && item.batchIndex < nextBatches.length) {
-            nextBatches = nextBatches.filter((_, idx) => idx !== item.batchIndex);
-          } else {
-            if (nextBatches.length > 0) {
-              nextBatches.pop();
-            }
-          }
-
-          await dataAccessService.updateDocById(PRODUCTS_COLLECTION, item.id, {
-            soldCount: nextSoldCount,
-            soldBatches: nextBatches,
-            status: nextStatus,
-            updatedAt: new Date()
-          });
-
-          await addOperationLog({
-            title: "删除已出售记录",
-            target: item.title,
-            type: "商品",
-            note: `用户 ${this.data.currentUser.nickname} · 删除 ${deleteQty} 件`
-          });
-
-          wx.showToast({ title: "删除成功", icon: "success" });
+          wx.showLoading({ title: "恢复中", mask: true });
+          const updated = await productsRepository.restorePendingSaleBatch(
+            item.id,
+            item.batchIndex,
+            item.soldQty,
+            item.settledQty
+          );
+          if (!updated) throw new Error("未找到对应商品，待结算记录未撤销");
           await this.loadSoldItemsForCurrentUser();
-          await this.refreshUserStats();
-        } catch (e) {
-          await addOperationLog({
-            title: "删除已出售记录",
-            target: item.title,
-            type: "商品",
-            note: formatFailureContext(e, ""),
-            success: false
-          });
-          this.handlePageError(e, "删除失败，请重试");
-          console.error("deleteSoldItem error:", e);
+          wx.showToast({ title: isAlreadyListed ? "数量已恢复" : "已恢复上架", icon: "success" });
+        } catch (error) {
+          const reason = String((error && (error.message || error.errMsg)) || "").trim();
+          this.handlePageError(error, reason || "商品恢复失败，请重试");
+        } finally {
+          wx.hideLoading();
         }
       }
     });
@@ -1330,6 +1822,14 @@ Page({
     const allSelected = soldItems.length > 0 && soldItems.every((item) => item.selected);
     this.setData({ soldItems: soldItems.map((item) => ({ ...item, selected: !allSelected })) });
     this.recalcSoldSummary();
+  },
+
+  toggleSoldGoodsExpanded() {
+    this.setData({ soldGoodsExpanded: !this.data.soldGoodsExpanded });
+  },
+
+  toggleSoldSummary() {
+    this.setData({ soldSummaryExpanded: !this.data.soldSummaryExpanded });
   },
 
   handleSettleSubmit() {
@@ -1359,6 +1859,8 @@ Page({
       settlementCommission: fmt2(settlementCommission),
       settlementPayable: fmt2(settlementGross - settlementCommission),
       settlementActualIncome: fmt2(settlementActualIncome),
+      settlementSpreadText: `${settlementActualIncome - settlementGross < 0 ? "−" : "+"} ¥${fmt2(Math.abs(settlementActualIncome - settlementGross))}`,
+      settlementSpreadClass: settlementActualIncome - settlementGross < 0 ? "money-text-negative" : "money-text-positive",
       settlementVouchers: [],
       currentView: "settlement",
       ...this.getViewCopy("settlement")
@@ -1366,7 +1868,13 @@ Page({
   },
 
   onSettlementIncomeInput(event) {
-    this.setData({ settlementActualIncome: event.detail.value || "" });
+    const settlementActualIncome = event.detail.value || "";
+    const spread = Number(settlementActualIncome || 0) - Number(this.data.settlementGross || 0);
+    this.setData({
+      settlementActualIncome,
+      settlementSpreadText: `${spread < 0 ? "−" : "+"} ¥${fmt2(Math.abs(spread))}`,
+      settlementSpreadClass: spread < 0 ? "money-text-negative" : "money-text-positive"
+    });
   },
 
   setDataAsync(nextData) {
@@ -2070,6 +2578,11 @@ Page({
     if (this.data.submitting) {
       return;
     }
+    const actualIncome = Number(this.data.settlementActualIncome);
+    if (!Number.isFinite(actualIncome) || actualIncome < 0) {
+      wx.showToast({ title: "请输入正确的实际销售额", icon: "none" });
+      return;
+    }
     if (!Array.isArray(this.data.settlementVouchers) || this.data.settlementVouchers.length === 0) {
       wx.showToast({ title: "请上传结算凭证", icon: "none" });
       return;
@@ -2090,7 +2603,9 @@ Page({
       }
 
       const now = new Date();
+      const settlementDateKey = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}`;
       const record = {
+        settlementNo: `JS${settlementDateKey}${String(now.getHours()).padStart(2, "0")}${String(now.getMinutes()).padStart(2, "0")}${String(now.getSeconds()).padStart(2, "0")}`,
         userId: user.id,
         userNickname: user.nickname,
         userAccount: user.account,
@@ -2100,7 +2615,7 @@ Page({
         gross: Number(this.data.settlementGross),
         commission: Number(this.data.settlementCommission),
         payable: Number(this.data.settlementPayable),
-        actualIncome: Number(this.data.settlementActualIncome || this.data.settlementGross),
+        actualIncome,
         settlementItems: items.map((item) => ({
           ...item,
           saleAmount: Number(item.saleAmount != null ? item.saleAmount : item.price * item.soldQty),
@@ -2108,6 +2623,8 @@ Page({
           rate: Number(item.rate || 0)
         })),
         vouchers: voucherCloudPaths,
+        transferTime: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")} ${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}:${String(now.getSeconds()).padStart(2, "0")}`,
+        transferNote: `谷物手账结算款-${user.nickname}`,
         createdAt: now,
         updatedAt: now
       };
@@ -2139,6 +2656,8 @@ Page({
         settlementCommission: "0.00",
         settlementPayable: "0.00",
         settlementActualIncome: "",
+        settlementSpreadText: "+ ¥0.00",
+        settlementSpreadClass: "money-text-positive",
         currentView: "settledList",
         ...this.getViewCopy("settledList")
       });
@@ -2331,6 +2850,10 @@ Page({
       await this.loadUsersFromDb();
       return;
     }
+    if (view === "settlementUsers") {
+      await this.loadPendingSettlementUsers();
+      return;
+    }
     if (view === "userGoods") {
       await this.loadUserGoodsForCurrentUser();
       return;
@@ -2341,6 +2864,10 @@ Page({
     }
     if (view === "settledList") {
       await this.loadSettledRecordsForCurrentUser();
+      return;
+    }
+    if (["salesAnalysis", "pendingAnalysis", "pendingItemDetail", "settlementDates"].includes(view)) {
+      await this.loadSalesAnalysis();
       return;
     }
     if (view === "settlement" || view === "settledDetail" || view === "userDetail") {
@@ -2369,6 +2896,7 @@ Page({
       settledDetailGross: settledDetail ? fmt2(settledDetail.gross) : "0.00",
       settledDetailCommission: settledDetail ? fmt2(settledDetail.commission) : "0.00",
       settledDetailActualIncome: settledDetail ? fmt2(settledDetail.actualIncome) : "0.00",
+      settledDetailPlatform: settledDetail ? fmt2(Math.max(0, Number(settledDetail.actualIncome || 0) - Number(settledDetail.payable || 0))) : "0.00",
       currentView: "settledDetail",
       viewTitle: "结算详情",
       viewSubtitle: subtitle
@@ -2417,23 +2945,40 @@ Page({
 
   recalcSoldSummary() {
     const selectedItems = this.data.soldItems.filter((item) => item.selected);
+    const soldTotalGross = selectedItems.reduce((sum, item) => sum + item.price * item.soldQty, 0);
+    const soldTotalActualIncome = selectedItems.reduce((sum, item) => (
+      sum + Number(item.saleAmount != null ? item.saleAmount : item.price * item.soldQty)
+    ), 0);
+    const soldTotalSpread = soldTotalActualIncome - soldTotalGross;
+    const soldTotalCommission = selectedItems.reduce((sum, item) => sum + item.price * item.soldQty * item.rateFraction, 0);
     const soldTotalPayable = selectedItems
       .reduce((sum, item) => sum + item.price * item.soldQty * (1 - item.rateFraction), 0)
       .toFixed(2);
-    this.setData({ selectedSoldCount: selectedItems.length, soldTotalPayable });
+    const selectedSoldCount = selectedItems.reduce((sum, item) => sum + Number(item.soldQty || 0), 0);
+    this.setData({
+      selectedSoldCount,
+      soldTotalPayable,
+      soldTotalGross: fmt2(soldTotalGross),
+      soldTotalActualIncome: fmt2(soldTotalActualIncome),
+      soldTotalSpreadText: `${soldTotalSpread < 0 ? "−" : "+"} ¥${fmt2(Math.abs(soldTotalSpread))}`,
+      soldTotalSpreadClass: soldTotalSpread < 0 ? "money-text-negative" : "money-text-positive",
+      soldTotalCommission: fmt2(soldTotalCommission)
+    });
   },
 
   applyRoleFilter() {
     const { users, selectedRoleIndex, selectedInactiveIndex, userListKeyword } = this.data;
     let filteredUsers = users;
-    if (selectedRoleIndex === 1) filteredUsers = users.filter((u) => u.roleType === "consignment");
-    if (selectedRoleIndex === 2) filteredUsers = users.filter((u) => u.roleType === "normal");
+    if (selectedRoleIndex === 1) filteredUsers = users.filter((u) => u.canConsign);
+    if (selectedRoleIndex === 2) filteredUsers = users.filter((u) => !u.canConsign);
     if (selectedInactiveIndex > 0) {
       const minDays = Number(String(this.data.inactiveOptions[selectedInactiveIndex] || "").replace(/\D/g, "")) || 0;
       filteredUsers = filteredUsers.filter((u) => Number(u.inactiveDays || 0) >= minDays);
     }
     const q = userListKeyword.trim();
-    if (q) filteredUsers = filteredUsers.filter((u) => (u.name || "").includes(q) || (u.account || "").includes(q));
+    if (q) filteredUsers = filteredUsers.filter((u) =>
+      [u.name, u.account, u.contact].some((value) => String(value || "").toLowerCase().includes(q.toLowerCase()))
+    );
     filteredUsers = filteredUsers.map((u) => ({
       ...u,
       selectable: canDeleteUser(u),
@@ -2460,17 +3005,90 @@ Page({
 
   onUserGoodsDropdownSelect(e) {
     const { key, index } = e.currentTarget.dataset;
-    if (key === "status") {
-      this.setData({
-        userGoodsStatusIndex: index,
-        activeDropdown: null
-      });
-      this.applyUserGoodsFilter();
-    }
+    const indexKeyMap = {
+      status: "userGoodsStatusIndex",
+      role: "userGoodsRoleIndex",
+      type: "userGoodsTypeIndex",
+      ip: "userGoodsIpIndex"
+    };
+    if (!indexKeyMap[key]) return;
+    this.setData({ [indexKeyMap[key]]: Number(index), activeDropdown: null });
+    this.applyUserGoodsFilter();
+  },
+
+  switchUserGoodsTab(e) {
+    this.setData({ userGoodsTab: e.currentTarget.dataset.tab || "all" });
+    this.applyUserGoodsFilter();
+  },
+
+  toggleUserGoodsBatch() {
+    this.setData({
+      userGoodsBatchMode: !this.data.userGoodsBatchMode,
+      selectedGoodsIds: []
+    });
+    this.applyUserGoodsFilter();
+  },
+
+  toggleGoodsSelection(e) {
+    const id = String(e.currentTarget.dataset.id || "");
+    if (!id) return;
+    const selected = new Set(this.data.selectedGoodsIds || []);
+    selected.has(id) ? selected.delete(id) : selected.add(id);
+    this.setData({ selectedGoodsIds: Array.from(selected) });
+    this.applyUserGoodsFilter();
+  },
+
+  async handleUserGoodsBatchDown() {
+    const selected = (this.data.userGoodsItems || []).filter((item) => this.data.selectedGoodsIds.includes(String(item.id)));
+    if (!selected.length) return wx.showToast({ title: "请先选择商品", icon: "none" });
+    if (selected.some((item) => item.statusKey !== "up")) return wx.showToast({ title: "只能下架已上架商品", icon: "none" });
+    wx.showModal({
+      title: "确认下架",
+      content: `确认下架已选择的 ${selected.length} 项商品吗？`,
+      success: async ({ confirm }) => {
+        if (!confirm) return;
+        try {
+          await productsRepository.bulkUpdateStatus(selected.map((item) => item.id), "down");
+          await addOperationLog({ title: "批量下架寄售商品", target: `${selected.length} 项商品`, type: "商品" });
+          wx.showToast({ title: "下架成功", icon: "success" });
+          this.setData({ selectedGoodsIds: [], userGoodsBatchMode: false });
+          await this.loadUserGoodsForCurrentUser();
+        } catch (error) {
+          this.handlePageError(error, "下架失败，请重试");
+        }
+      }
+    });
+  },
+
+  async handleUserGoodsBatchDelete() {
+    const selected = (this.data.userGoodsItems || []).filter((item) => this.data.selectedGoodsIds.includes(String(item.id)));
+    if (!selected.length) return wx.showToast({ title: "请先选择商品", icon: "none" });
+    if (selected.some((item) => ["sold", "settled"].includes(item.statusKey))) return wx.showToast({ title: "已出售或已结算商品不可删除", icon: "none" });
+    wx.showModal({
+      title: "确认删除",
+      content: `删除后无法恢复，确认删除已选择的 ${selected.length} 项商品吗？`,
+      confirmColor: "#ef3340",
+      success: async ({ confirm }) => {
+        if (!confirm) return;
+        try {
+          await productsRepository.deleteProducts(selected.map((item) => item.id));
+          await addOperationLog({ title: "批量删除寄售商品", target: `${selected.length} 项商品`, type: "商品" });
+          wx.showToast({ title: "删除成功", icon: "success" });
+          this.setData({ selectedGoodsIds: [], userGoodsBatchMode: false });
+          await this.loadUserGoodsForCurrentUser();
+        } catch (error) {
+          this.handlePageError(error, "删除失败，请重试");
+        }
+      }
+    });
   },
 
   applyUserGoodsFilter() {
-    const { userGoodsItems, userGoodsStatusIndex, userGoodsKeyword } = this.data;
+    const {
+      userGoodsItems, userGoodsStatusIndex, userGoodsKeyword, userGoodsTab,
+      userGoodsRoleOptions, userGoodsRoleIndex, userGoodsTypeOptions, userGoodsTypeIndex,
+      userGoodsIpOptions, userGoodsIpIndex, selectedGoodsIds
+    } = this.data;
     let filteredUserGoodsItems = userGoodsItems;
     
     if (userGoodsStatusIndex === 1) {
@@ -2479,7 +3097,16 @@ Page({
       filteredUserGoodsItems = userGoodsItems.filter((item) => item.statusKey === "down");
     } else if (userGoodsStatusIndex === 3) {
       filteredUserGoodsItems = userGoodsItems.filter((item) => item.statusKey === "sold");
+    } else if (userGoodsStatusIndex === 4) {
+      filteredUserGoodsItems = userGoodsItems.filter((item) => item.statusKey === "settled");
     }
+
+    if (userGoodsTab && userGoodsTab !== "all") {
+      filteredUserGoodsItems = filteredUserGoodsItems.filter((item) => item.statusKey === userGoodsTab);
+    }
+    if (userGoodsRoleIndex > 0) filteredUserGoodsItems = filteredUserGoodsItems.filter((item) => item.role === userGoodsRoleOptions[userGoodsRoleIndex]);
+    if (userGoodsTypeIndex > 0) filteredUserGoodsItems = filteredUserGoodsItems.filter((item) => item.type === userGoodsTypeOptions[userGoodsTypeIndex]);
+    if (userGoodsIpIndex > 0) filteredUserGoodsItems = filteredUserGoodsItems.filter((item) => item.ip === userGoodsIpOptions[userGoodsIpIndex]);
 
     const q = String(userGoodsKeyword || "").trim().toLowerCase();
     if (q) {
@@ -2490,6 +3117,10 @@ Page({
       );
     }
     
+    filteredUserGoodsItems = filteredUserGoodsItems.map((item) => ({
+      ...item,
+      selected: (selectedGoodsIds || []).includes(String(item.id))
+    }));
     this.setData({ filteredUserGoodsItems });
   },
 
@@ -2498,9 +3129,14 @@ Page({
       userList: { viewTitle: "用户管理", viewSubtitle: "" },
       userDetail: { viewTitle: "用户详情", viewSubtitle: "" },
       userDetailSaved: { viewTitle: "用户详情", viewSubtitle: "" },
-      userGoods: { viewTitle: "全部寄售商品", viewSubtitle: `${this.data.currentUser ? this.data.currentUser.goodsCount : 0} 件` },
+      userGoods: { viewTitle: "寄售商品管理", viewSubtitle: `${this.data.currentUser ? this.data.currentUser.goodsCount : 0} 件` },
       userGoodsFilters: { viewTitle: "全部寄售商品", viewSubtitle: "商品筛选下拉状态" },
+      salesAnalysis: { viewTitle: "销售数据分析", viewSubtitle: "" },
+      pendingAnalysis: { viewTitle: "待结算详情", viewSubtitle: "" },
+      pendingItemDetail: { viewTitle: "明细详情", viewSubtitle: "" },
+      settlementDates: { viewTitle: "选择结算日期", viewSubtitle: "" },
       soldGoods: { viewTitle: "已售出 · 待结算", viewSubtitle: "" },
+      settlementUsers: { viewTitle: "待结算", viewSubtitle: "" },
       settlement: { viewTitle: "结算", viewSubtitle: "确认信息后提交" },
       settledList: { viewTitle: "已结算记录", viewSubtitle: "历史结算" },
       settledDetail: { viewTitle: "结算详情", viewSubtitle: "" },
@@ -2517,6 +3153,20 @@ Page({
     navigateAdminRoot("/admin/pages/goods/list/list");
   },
   goUsers() {
+    // 待结算流程复用了用户页路由。同一路由下不能依赖 redirectTo，
+    // 否则导航工具会判定为当前页并保留 settlementUsers 等子视图。
+    if (this.data.currentView !== "userList") {
+      this.setData({
+        currentView: "userList",
+        currentUser: null,
+        settlementEntryFromStats: false,
+        pendingUserKeyword: "",
+        pageError: "",
+        ...this.getViewCopy("userList")
+      });
+      this.applyRoleFilter();
+      return;
+    }
     navigateAdminRoot("/admin/pages/users/users");
   },
   goSettings() {

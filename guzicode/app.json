@@ -26,6 +26,7 @@
     "admin/pages/goods/batch-upload/batch-upload",
     "admin/pages/stats/stats",
     "admin/pages/users/users",
+    "admin/pages/users/pending-analysis/pending-analysis",
     "admin/pages/settings/settings",
     "admin/pages/settings/shop-channels/shop-channels",
     "admin/pages/settings/shop-channels/editor/editor",
@@ -45,6 +46,7 @@
     "backgroundTextStyle": "light"
   },
   "tabBar": {
+    "custom": true,
     "color": "#9AA6BB",
     "selectedColor": "#6D69D8",
     "backgroundColor": "#FFFFFF",

@@ -3,6 +3,12 @@
   "description": "结算记录表，存储每次结算的商品、金额、凭证等信息",
   "fields": [
     {
+      "name": "settlementNo",
+      "type": "string",
+      "required": false,
+      "description": "结算单号，格式 JSYYYYMMDDHHmmss"
+    },
+    {
       "name": "userId",
       "type": "string",
       "required": true,
@@ -73,6 +79,18 @@
       "type": "array",
       "required": false,
       "description": "结算凭证图片地址数组"
+    },
+    {
+      "name": "transferTime",
+      "type": "string",
+      "required": false,
+      "description": "转账时间，格式 YYYY-MM-DD HH:mm:ss"
+    },
+    {
+      "name": "transferNote",
+      "type": "string",
+      "required": false,
+      "description": "转账备注快照"
     },
     {
       "name": "createdAt",

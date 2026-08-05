@@ -2,6 +2,8 @@
   "collectionName": "logistics_expenses",
   "description": "物流支出记录，存储发货、退件等运费成本",
   "fields": [
+    { "name": "name", "type": "string", "required": false, "description": "支出名称" },
+    { "name": "supplier", "type": "string", "required": false, "description": "供应商或支出对象" },
     {
       "name": "amount",
       "type": "number",
@@ -20,6 +22,7 @@
       "required": false,
       "description": "备注说明"
     },
+    { "name": "vouchers", "type": "array", "required": false, "description": "凭证图片数组，最多 3 张" },
     {
       "name": "createdAt",
       "type": "date",

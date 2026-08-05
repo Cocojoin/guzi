@@ -6,11 +6,22 @@ const { debounce } = require("../../../utils/debounce");
 const dataAccessService = require("../../../utils/dataAccessService");
 const { getDisplayStatus } = require("../../../utils/productPresentation");
 const usersRepository = require("../../../utils/usersRepository");
+const { getUserRateFraction, normalizeRateFraction } = require("../../../utils/consignmentRate");
+const { buildDatabasePendingSettlementItems } = require("../../../utils/settlementPresentation");
+const { ensureCloudImages } = require("../../../utils/cloudFile");
 
 const SETTLEMENT_RECORDS_COLLECTION = "settlement_records";
 const MATERIAL_EXPENSES_COLLECTION = "material_expenses";
 const LOGISTICS_EXPENSES_COLLECTION = "logistics_expenses";
 const TECH_SERVICE_EXPENSES_COLLECTION = "tech_service_expenses";
+const OTHER_EXPENSES_COLLECTION = "other_expenses";
+
+const EXPENSE_TYPE_OPTIONS = [
+  { key: "material", label: "材料支出", iconSrc: "/assets/stats-icons/expense-material.svg" },
+  { key: "logistics", label: "物流支出", iconSrc: "/assets/stats-icons/expense-logistics.svg" },
+  { key: "techService", label: "技术服务", iconSrc: "/assets/stats-icons/expense-service.svg" },
+  { key: "other", label: "其他支出", iconSrc: "/assets/stats-icons/expense-other.svg" }
+];
 
 function fmtMoney(value) {
   const n = Number(value || 0);
@@ -133,6 +144,7 @@ function getExpenseTypeByView(view) {
   if (view === "material" || view === "materialForm") return "material";
   if (view === "logistics" || view === "logisticsForm") return "logistics";
   if (view === "techService" || view === "techServiceForm") return "techService";
+  if (view === "other" || view === "otherForm") return "other";
   return "";
 }
 
@@ -155,6 +167,15 @@ function getExpenseConfig(type) {
       itemName: "技术服务支出"
     };
   }
+  if (type === "other") {
+    return {
+      collection: OTHER_EXPENSES_COLLECTION,
+      listView: "expense",
+      formView: "otherForm",
+      title: "其他支出",
+      itemName: "其他支出"
+    };
+  }
   return {
     collection: LOGISTICS_EXPENSES_COLLECTION,
     listView: "logistics",
@@ -174,7 +195,9 @@ Page({
     previousView: "home",
     statsLoading: true,
     statsLoaded: false,
-    statMode: "month",
+    // 首页口径与明细页口径分开保存，首页切换不影响明细页。
+    statMode: "all",
+    homeStatMode: "all",
     showMonthPanel: false,
     selectedMonth: "",
     panelYear: 2026,
@@ -194,12 +217,28 @@ Page({
     heroAmountRaw: 0,
     heroAmountDisplay: "¥0.00",
     heroAmountClass: "",
+    heroTrendText: "较上月 --",
+    heroTrendClass: "trend-neutral",
     commissionIncome: "¥0.00",
     spreadIncome: "¥0.00",
     totalExpense: "-¥0.00",
+    expenseMonthTotal: "-¥0.00",
     salesGross: "¥0.00",
     actualSale: "¥0.00",
     settleIncome: "¥0.00",
+    settledGoodsCount: 0,
+    salesTrendText: "较上月 --",
+    salesTrendClass: "trend-neutral",
+    goodsTrendText: "较上月 --",
+    goodsTrendClass: "trend-neutral",
+    settlementTrendText: "较上月 --",
+    settlementTrendClass: "trend-neutral",
+    expenseTrendText: "较上月 --",
+    expenseTrendClass: "trend-neutral",
+    pendingAmount: "¥0.00",
+    pendingUserCount: 0,
+    pendingGoodsCount: 0,
+    pendingDisabled: true,
     netIncomeRaw: 0,
     netIncomeDisplay: "¥0.00",
     netIncomeClass: "",
@@ -212,6 +251,7 @@ Page({
 
     monthStatsRaw: null,
     allStatsRaw: null,
+    previousMonthStatsRaw: null,
 
     summaryRows: [],
 
@@ -238,6 +278,42 @@ Page({
     incomeFilter: "month",
     incomeKeyword: "",
     filteredIncomeItems: [],
+    settlementSummary: null,
+    settlementRecordGroups: [],
+    settlementSortDesc: true,
+    salesAmountTotal: "¥0.00",
+    salesAmountNumber: "0.00",
+    salesAmountMode: "month",
+    salesChartMetric: "date",
+    salesAmountTrendText: "较上月 --",
+    salesAmountTrendClass: "trend-neutral",
+    salesAmountDays: [],
+    salesAmountRecentDays: [],
+    salesChartTooltip: null,
+    salesRecordSummary: { amount: "¥0.00", users: 0, goods: 0, orders: 0 },
+    salesRecordDays: [],
+    salesRecordDateRange: "",
+    expandedSalesDate: "",
+    selectedSalesDay: null,
+    selectedSalesUser: null,
+    dealCountTotal: 0,
+    dealCountTrendText: "较上周 --",
+    dealCountTrendClass: "trend-neutral",
+    dealCountDays: [],
+    dealChartSegments: [],
+    dealChartLastPoint: { x: 0, y: 0 },
+    dealChartClipPath: "",
+    dealCountRanking: [],
+    dealCountRecent: [],
+    dealCountRangeText: "本周",
+    dealCountAnchorDate: "",
+    dealCountMaxDate: "",
+    dealRecordFilter: "all",
+    dealCustomDate: "",
+    dealRecordDays: [],
+    dealRecordSummary: { days: 0, goods: 0, users: 0, amount: "¥0.00" },
+    selectedDealDay: null,
+    selectedDealUser: null,
     showIncomeDatePanel: false,
     incomeDateStart: "2026-05-01",
     incomeDateEnd: "2026-05-31",
@@ -245,6 +321,8 @@ Page({
     expenseFormDate: "",
     expenseFormAmount: "",
     expenseFormNote: "",
+    expenseFormName: "",
+    expenseFormType: "material",
     expenseMaterialItemName: "",
     expenseMaterialPreset: "",
     expenseFormMode: "create",
@@ -269,10 +347,28 @@ Page({
     techServiceCountAll: 0,
     techServiceEntryNote: "本月 0 笔 · 暂无记录",
     techServiceStatMode: "month",
+    otherTotal: "-¥0.00",
+    otherTotalAll: "-¥0.00",
+    otherCountMonth: 0,
+    otherCountAll: 0,
+
+    expenseTypeFilter: "all",
+    expenseTypeFilterIndex: 0,
+    expenseTypeFilterLabel: "全部类型",
+    expenseTypeFilterOptions: [
+      { key: "all", label: "全部类型" },
+      ...EXPENSE_TYPE_OPTIONS
+    ],
+    expenseSortDesc: true,
+    expenseTypeOptions: EXPENSE_TYPE_OPTIONS,
+    expenseSummaryCards: [],
+    filteredExpenseItems: [],
 
     materialItems: [],
     logisticsItems: [],
     techServiceItems: [],
+    otherItems: [],
+    otherExpenseAvailable: true,
 
     showDeleteDialog: false,
     pendingDeleteType: "",
@@ -292,6 +388,7 @@ Page({
   },
 
   onLoad() {
+    this._salesViewHistory = [];
     this.submitExpenseForm = debounce(this.submitExpenseForm.bind(this), 800);
     this.confirmDeleteExpense = debounce(this.confirmDeleteExpense.bind(this), 800);
     this.goView = debounce(this.goView.bind(this), 500);
@@ -321,9 +418,11 @@ Page({
       const msg = String((error && (error.errMsg || error.message)) || "");
       const errCode = Number(error && error.errCode);
       const normalized = msg.toLowerCase();
-      // 集合尚未创建时，按空数据处理；首次 add 会自动创建集合
+      // 集合尚未创建时按空数据处理；集合仍需在云开发控制台创建。
       if (
+        (error && error.code === "COLLECTION_NOT_FOUND") ||
         errCode === -502005 ||
+        normalized.includes("数据集合尚未创建") ||
         normalized.includes("does not exist") ||
         normalized.includes("not exist") ||
         normalized.includes("not exists") ||
@@ -331,6 +430,29 @@ Page({
         normalized.includes("db or table not exist") ||
         normalized.includes("database collection not exists")
       ) {
+        return [];
+      }
+      error.collectionName = collectionName;
+      throw error;
+    }
+  },
+
+  async fetchOptionalOtherExpenses() {
+    try {
+      const records = await this.fetchAll(OTHER_EXPENSES_COLLECTION);
+      this.setData({ otherExpenseAvailable: true });
+      return records;
+    } catch (error) {
+      const message = String((error && (error.message || error.errMsg)) || "");
+      if (
+        (error && (error.code === "FORBIDDEN" || error.code === "COLLECTION_NOT_FOUND"))
+        || message.includes("暂无数据读取权限")
+        || message.includes("数据集合尚未创建")
+        || message.includes("数据服务请求超时")
+      ) {
+        // 兼容旧版云函数，以及 other_expenses 集合尚未创建的过渡期。
+        this.setData({ otherExpenseAvailable: false });
+        console.warn("other_expenses is unavailable; create the collection and deploy the latest dataAccess cloud function", error);
         return [];
       }
       throw error;
@@ -345,12 +467,13 @@ Page({
         new Promise((resolve) => setTimeout(() => resolve(fallback), timeout))
       ]);
 
-      const [products, settlementRecords, materialRecords, logisticsRecords, techServiceRecords, usersRaw, consignmentUsersRaw] = await Promise.all([
+      const [products, settlementRecords, materialRecords, logisticsRecords, techServiceRecords, otherRecords, usersRaw, consignmentUsersRaw] = await Promise.all([
         productsRepository.getAllProducts(),
         this.fetchAll(SETTLEMENT_RECORDS_COLLECTION),
         this.fetchAll(MATERIAL_EXPENSES_COLLECTION),
         this.fetchAll(LOGISTICS_EXPENSES_COLLECTION),
         this.fetchAll(TECH_SERVICE_EXPENSES_COLLECTION),
+        this.fetchOptionalOtherExpenses(),
         withTimeoutFallback(usersRepository.listUsers(), []),
         withTimeoutFallback(usersRepository.listConsignmentUsers(), [])
       ]);
@@ -366,11 +489,12 @@ Page({
       const statsCount = this.computeProductCounts(products || []);
       const salesGrossMonth = this.computeSoldGross(products || [], selectedMonth);
       const salesGrossAll = this.computeSoldGross(products || []);
-      const monthStatsRaw = this.computeStatsByMonth(settlementRecords, materialRecords, logisticsRecords, techServiceRecords, selectedMonth);
-      const allStatsRaw = this.computeStatsAll(settlementRecords, materialRecords, logisticsRecords, techServiceRecords);
+      const monthStatsRaw = this.computeStatsByMonth(settlementRecords, materialRecords, logisticsRecords, techServiceRecords, otherRecords, selectedMonth);
+      const allStatsRaw = this.computeStatsThroughMonth(settlementRecords, materialRecords, logisticsRecords, techServiceRecords, otherRecords, selectedMonth);
       const summaryRows = this.buildSummaryRows(allStatsRaw);
       const previousMonth = this.getPrevMonth(selectedMonth);
-      const previousMonthStatsRaw = this.computeStatsByMonth(settlementRecords, materialRecords, logisticsRecords, techServiceRecords, previousMonth);
+      const previousMonthStatsRaw = this.computeStatsByMonth(settlementRecords, materialRecords, logisticsRecords, techServiceRecords, otherRecords, previousMonth);
+      const pendingSummary = this.computePendingSummary(products || [], usersRaw || [], settlementRecords || []);
       const monthReportData = this.buildMonthReportData({
         selectedMonth,
         settlementRecords,
@@ -388,13 +512,29 @@ Page({
         }
         return map;
       }, {});
+      const productImageMap = (products || []).reduce((map, product) => {
+        const keys = [product && product.id, product && product._id].map((value) => String(value || "").trim()).filter(Boolean);
+        const images = Array.isArray(product && product.images) ? product.images : [];
+        const image = images[0] || (product && (product.coverImage || product.image || product.imageUrl)) || "";
+        keys.forEach((key) => { map[key] = image; });
+        return map;
+      }, {});
       const incomeItems = this.buildIncomeItems(settlementRecords || []);
       const materialItems = this.buildMaterialItems(materialRecords || []);
       const logisticsItems = this.buildLogisticsItems(logisticsRecords || []);
       const techServiceItems = this.buildTechServiceItems(techServiceRecords || []);
+      const otherItems = this.buildOtherItems(otherRecords || []);
 
       this._settlementRecordMap = settlementRecordMap;
+      this._productImageMap = productImageMap;
       this._incomeItems = incomeItems;
+      this._settlementRecords = settlementRecords || [];
+      this._products = products || [];
+      this._statsUserMap = (usersRaw || []).reduce((map, user) => {
+        const key = String(user && (user._id || user.id) || "").trim();
+        if (key) map[key] = user;
+        return map;
+      }, {});
 
       this.setData({
         ...statsCount,
@@ -403,6 +543,7 @@ Page({
         maxYear: now.getFullYear(),
         monthStatsRaw,
         allStatsRaw,
+        previousMonthStatsRaw,
         summaryRows,
         monthReportData,
         monthReportMonthText: monthReportData.monthText,
@@ -419,13 +560,19 @@ Page({
         monthReportPosterMonth: monthReportData.monthText,
         salesGrossMonth,
         salesGrossAll,
+        pendingAmount: fmtMoney(pendingSummary.amount),
+        pendingUserCount: pendingSummary.userCount,
+        pendingGoodsCount: pendingSummary.goodsCount,
+        pendingDisabled: pendingSummary.goodsCount === 0,
         summaryCommissionDisplay: fmtMoney(allStatsRaw.commissionTotal),
         summarySpreadDisplay: fmtMoney(allStatsRaw.spreadTotal),
         summaryExpenseDisplay: fmtMoney(allStatsRaw.totalExpense),
+        expenseMonthTotal: fmtMoney(-monthStatsRaw.totalExpense),
         incomeItems: [],
         materialItems,
         logisticsItems,
         techServiceItems,
+        otherItems,
         incomeDateStart: `${selectedMonth}-01`,
         incomeDateEnd: `${selectedMonth}-31`,
         materialCountAll: materialItems.length,
@@ -455,6 +602,10 @@ Page({
           emptyLabel: "暂无记录",
           labelGetter: () => "技术服务"
         }),
+        otherTotal: fmtMoney(-monthStatsRaw.otherTotal),
+        otherTotalAll: fmtMoney(-allStatsRaw.otherTotal),
+        otherCountMonth: otherItems.filter((item) => getMonthKey(item.date) === selectedMonth).length,
+        otherCountAll: otherItems.length,
         statsLoading: false,
         statsLoaded: true
       }, () => {
@@ -462,11 +613,16 @@ Page({
         this.syncIncomeSigns();
         this.rebuildMonths();
         this.applyIncomeFilter();
+        this.rebuildExpenseOverview();
       });
+      this.rebuildSalesAmountViews();
+      this.rebuildDealCountViews();
+      this.rebuildSoldDealViews();
+      this.rebuildSettlementRecords();
     } catch (error) {
       this.setData({ statsLoading: false });
-      console.error("loadAllStatsData error:", error);
-      wx.showToast({ title: "统计数据加载失败", icon: "none" });
+      console.error("loadAllStatsData error:", error && error.collectionName ? { collectionName: error.collectionName, error } : error);
+      wx.showToast({ title: (error && error.message) || "统计数据加载失败", icon: "none" });
     }
   },
 
@@ -479,19 +635,32 @@ Page({
     };
   },
 
-  computeStatsByMonth(settlementRecords = [], materialRecords = [], logisticsRecords = [], techServiceRecords = [], monthKey) {
+  computeStatsByMonth(settlementRecords = [], materialRecords = [], logisticsRecords = [], techServiceRecords = [], otherRecords = [], monthKey) {
     const settled = settlementRecords.filter((item) => getMonthKey(item.date) === monthKey);
     const material = materialRecords.filter((item) => getMonthKey(item.date) === monthKey);
     const logistics = logisticsRecords.filter((item) => getMonthKey(item.date) === monthKey);
     const techService = techServiceRecords.filter((item) => getMonthKey(item.date) === monthKey);
-    return this.computeStatsCore(settled, material, logistics, techService);
+    const other = otherRecords.filter((item) => getMonthKey(item.date) === monthKey);
+    return this.computeStatsCore(settled, material, logistics, techService, other);
   },
 
   computeStatsAll(settlementRecords = [], materialRecords = [], logisticsRecords = [], techServiceRecords = []) {
     return this.computeStatsCore(settlementRecords, materialRecords, logisticsRecords, techServiceRecords);
   },
 
-  computeStatsCore(settlementRecords = [], materialRecords = [], logisticsRecords = [], techServiceRecords = []) {
+  computeStatsThroughMonth(settlementRecords = [], materialRecords = [], logisticsRecords = [], techServiceRecords = [], otherRecords = [], monthKey = "") {
+    const through = (items) => (items || []).filter((item) => {
+      const key = getMonthKey(item && (item.date || item.settledAt || item.updatedAt || item.createdAt));
+      return key && key <= monthKey;
+    });
+    return this.computeStatsCore(through(settlementRecords), through(materialRecords), through(logisticsRecords), through(techServiceRecords), through(otherRecords));
+  },
+
+  computeStatsCore(settlementRecords = [], materialRecords = [], logisticsRecords = [], techServiceRecords = [], otherRecords = []) {
+    const settledGoodsCount = settlementRecords.reduce((total, record) => {
+      const items = Array.isArray(record && record.settlementItems) ? record.settlementItems : [];
+      return total + items.reduce((sum, item) => sum + Math.max(0, toNumber(item && item.soldQty)), 0);
+    }, 0);
     const settlementTotals = settlementRecords.reduce((sum, item) => {
       const metrics = computeSettlementRecordMetrics(item);
       return {
@@ -515,7 +684,8 @@ Page({
     const materialTotal = materialRecords.reduce((sum, item) => sum + toNumber(item.amount), 0);
     const logisticsTotal = logisticsRecords.reduce((sum, item) => sum + toNumber(item.amount), 0);
     const techServiceTotal = techServiceRecords.reduce((sum, item) => sum + toNumber(item.amount), 0);
-    const totalExpense = materialTotal + logisticsTotal + techServiceTotal;
+    const otherTotal = otherRecords.reduce((sum, item) => sum + toNumber(item.amount), 0);
+    const totalExpense = materialTotal + logisticsTotal + techServiceTotal + otherTotal;
     const netIncome = commissionTotal + spreadTotal - totalExpense;
 
     return {
@@ -527,9 +697,44 @@ Page({
       materialTotal,
       logisticsTotal,
       techServiceTotal,
+      otherTotal,
       totalExpense,
-      netIncome
+      netIncome,
+      settledGoodsCount
     };
+  },
+
+  computePendingSummary(products = [], platformUsers = [], settlementRecords = []) {
+    let amount = 0;
+    let goodsCount = 0;
+    const users = new Set();
+    const usersById = new Map();
+    const usersByOwner = new Map();
+    (platformUsers || []).forEach((user) => {
+      const userId = String(user && (user._id || user.id) || "").trim();
+      const nickname = String(user && user.nickname || "").trim();
+      const account = String(user && user.account || "").trim();
+      if (userId) usersById.set(userId, user);
+      if (nickname) usersByOwner.set(nickname, user);
+      if (account) usersByOwner.set(account, user);
+    });
+    (products || []).forEach((product) => {
+      if (!Array.isArray(product && product.soldBatches) || !product.soldBatches.length) return;
+      const ownerUserId = String(product && product.ownerUserId || "").trim();
+      const owner = String(product && product.owner || "").trim();
+      const matchedUser = ownerUserId
+        ? (usersById.get(ownerUserId) || null)
+        : (usersByOwner.get(owner) || null);
+      const items = buildDatabasePendingSettlementItems(product, settlementRecords, getUserRateFraction(matchedUser));
+      const productPendingQty = items.reduce((sum, item) => sum + Math.max(0, toNumber(item && item.soldQty)), 0);
+      goodsCount += productPendingQty;
+      amount += items.reduce((sum, item) => sum + Math.max(0, toNumber(item && item.payableAmount)), 0);
+      if (productPendingQty > 0) {
+        const userKey = String(product && (product.ownerUserId || product.owner || product.userNickname) || "other").trim() || "other";
+        users.add(userKey);
+      }
+    });
+    return { amount, goodsCount, userCount: goodsCount ? users.size : 0 };
   },
 
   computeSoldGross(products = [], monthKey = "") {
@@ -1049,11 +1254,80 @@ Page({
     return rows.sort((a, b) => String(b.time).localeCompare(String(a.time)));
   },
 
+  rebuildSettlementRecords() {
+    const monthKey = this.data.selectedMonth;
+    const isAll = this.data.statMode === "all";
+    const records = (this._settlementRecords || [])
+      .filter((record) => {
+        const recordMonth = getMonthKey(record && (record.date || record.createdAt));
+        return isAll ? (recordMonth && recordMonth <= monthKey) : recordMonth === monthKey;
+      })
+      .map((record, index) => {
+        const metrics = computeSettlementRecordMetrics(record);
+        const items = Array.isArray(record && record.settlementItems) ? record.settlementItems : [];
+        const goods = items.reduce((sum, item) => sum + Math.max(0, toNumber(item && item.soldQty)), 0) || toNumber(record && record.items);
+        const orders = items.reduce((sum, item) => sum + Math.max(1, toNumber(item && (item.orderCount || item.orders || 1))), 0);
+        const spread = metrics.actualIncome - metrics.gross;
+        const date = String(record && record.date || "").slice(0, 10);
+        const createdAt = record && record.createdAt;
+        const time = String(record && (record.time || record.settlementTime) || "").trim();
+        return {
+          id: String(record && (record._id || record.id) || `${date}-${index}`),
+          date,
+          dateLabel: date.slice(5),
+          weekday: date ? `周${"日一二三四五六"[new Date(date.replace(/-/g, "/")).getDay()]}` : "",
+          time,
+          timestamp: `${date} ${time}`.trim() || String(createdAt || ""),
+          userId: String(record && record.userId || ""),
+          userNickname: String(record && record.userNickname || "其他用户"),
+          settlementIncomeRaw: metrics.commission,
+          settlementIncome: fmtMoney(metrics.commission),
+          spreadRaw: spread,
+          spread: fmtSignedMoney(spread),
+          totalRaw: metrics.commission + spread,
+          total: fmtSignedMoney(metrics.commission + spread),
+          goods,
+          orders
+        };
+      });
+    records.sort((a, b) => (this.data.settlementSortDesc ? b.timestamp.localeCompare(a.timestamp) : a.timestamp.localeCompare(b.timestamp)));
+    const userCount = new Set(records.map((item) => item.userId || item.userNickname)).size;
+    const goodsCount = records.reduce((sum, item) => sum + item.goods, 0);
+    const orderCount = records.reduce((sum, item) => sum + item.orders, 0);
+    const settlementIncome = records.reduce((sum, item) => sum + item.settlementIncomeRaw, 0);
+    const spread = records.reduce((sum, item) => sum + item.spreadRaw, 0);
+    this.setData({
+      settlementSummary: {
+        total: fmtSignedMoney(settlementIncome + spread),
+        settlementIncome: fmtMoney(settlementIncome),
+        spread: fmtSignedMoney(spread),
+        userCount,
+        goodsCount,
+        orderCount,
+        average: fmtMoney(orderCount ? (settlementIncome + spread) / orderCount : 0)
+      },
+      settlementRecordGroups: records
+    });
+  },
+
+  toggleSettlementSort() {
+    this.setData({ settlementSortDesc: !this.data.settlementSortDesc }, () => this.rebuildSettlementRecords());
+  },
+
+  onSettlementMonthChange(e) {
+    const value = e.detail && e.detail.value;
+    if (!value) return;
+    this.setData({ selectedMonth: value }, () => this.rebuildSettlementRecords());
+  },
+
   buildMaterialItems(records = []) {
     return records
       .map((item) => ({
         id: item._id,
-        name: item.itemName || item.item || "材料支出",
+        type: "material",
+        typeLabel: "材料支出",
+        name: item.name || item.itemName || item.item || "材料支出",
+        supplier: item.supplier || "",
         date: item.date || "",
         note: item.note || "",
         vouchers: item.vouchers || [],
@@ -1068,9 +1342,13 @@ Page({
     return records
       .map((item) => ({
         id: item._id,
-        name: "物流支出",
+        type: "logistics",
+        typeLabel: "物流支出",
+        name: item.name || item.itemName || "快递运费",
+        supplier: item.supplier || "",
         date: item.date || "",
         note: item.note || "",
+        vouchers: item.vouchers || [],
         amountRaw: toNumber(item.amount),
         amount: fmtMoney(-toNumber(item.amount)),
         meta: `${item.date || ""} · ${item.note || ""}`.trim()
@@ -1082,14 +1360,102 @@ Page({
     return records
       .map((item) => ({
         id: item._id,
-        name: "技术服务支出",
+        type: "techService",
+        typeLabel: "技术服务",
+        name: item.name || item.itemName || "技术服务支出",
+        supplier: item.supplier || "",
         date: item.date || "",
         note: item.note || "",
+        vouchers: item.vouchers || [],
         amountRaw: toNumber(item.amount),
         amount: fmtMoney(-toNumber(item.amount)),
         meta: `${item.date || ""} · ${item.note || ""}`.trim()
       }))
       .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  },
+
+  buildOtherItems(records = []) {
+    return records
+      .map((item) => ({
+        id: item._id,
+        type: "other",
+        typeLabel: "其他支出",
+        name: item.name || item.itemName || "其他支出",
+        supplier: item.supplier || "",
+        date: item.date || "",
+        note: item.note || "",
+        vouchers: item.vouchers || [],
+        amountRaw: toNumber(item.amount),
+        amount: fmtMoney(-toNumber(item.amount)),
+        meta: `${item.date || ""} · ${item.note || ""}`.trim()
+      }))
+      .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  },
+
+  rebuildExpenseOverview() {
+    const selectedMonth = this.data.selectedMonth;
+    const typeFilter = this.data.expenseTypeFilter || "all";
+    const allItems = [
+      ...(this.data.materialItems || []),
+      ...(this.data.logisticsItems || []),
+      ...(this.data.techServiceItems || []),
+      ...(this.data.otherItems || [])
+    ];
+    const items = allItems
+      .filter((item) => getMonthKey(item.date) === selectedMonth)
+      .filter((item) => typeFilter === "all" || item.type === typeFilter)
+      .sort((a, b) => {
+        const result = String(b.date).localeCompare(String(a.date)) || String(b.id).localeCompare(String(a.id));
+        return this.data.expenseSortDesc ? result : -result;
+      })
+      .map((item) => ({
+        ...item,
+        metaText: item.supplier ? `${item.typeLabel} ｜ 供应商/对象：${item.supplier}` : item.typeLabel
+      }));
+    const cards = EXPENSE_TYPE_OPTIONS.map((option) => {
+      const typeItems = allItems.filter((item) => item.type === option.key && getMonthKey(item.date) === selectedMonth);
+      return {
+        ...option,
+        amount: fmtMoney(typeItems.reduce((sum, item) => sum - item.amountRaw, 0)),
+        active: typeFilter === option.key
+      };
+    });
+    this.setData({ filteredExpenseItems: items, expenseSummaryCards: cards });
+  },
+
+  onExpenseTypeFilterTap(e) {
+    const type = e.currentTarget.dataset.type || "all";
+    const options = this.data.expenseTypeFilterOptions || [];
+    const index = Math.max(0, options.findIndex((item) => item.key === type));
+    this.setData({
+      expenseTypeFilter: type,
+      expenseTypeFilterIndex: index,
+      expenseTypeFilterLabel: (options[index] && options[index].label) || "全部类型"
+    }, () => this.rebuildExpenseOverview());
+  },
+
+  onExpenseTypePickerChange(e) {
+    const options = this.data.expenseTypeFilterOptions || [];
+    const index = Number(e.detail && e.detail.value);
+    const selected = options[index] || options[0] || { key: "all", label: "全部类型" };
+    this.setData({
+      expenseTypeFilter: selected.key,
+      expenseTypeFilterIndex: Number.isInteger(index) ? index : 0,
+      expenseTypeFilterLabel: selected.label
+    }, () => this.rebuildExpenseOverview());
+  },
+
+  toggleExpenseSort() {
+    this.setData({ expenseSortDesc: !this.data.expenseSortDesc }, () => this.rebuildExpenseOverview());
+  },
+
+  onExpenseMonthChange(e) {
+    const selectedMonth = e.detail && e.detail.value;
+    if (!selectedMonth) return;
+    this.setData({ selectedMonth, panelYear: Number(selectedMonth.slice(0, 4)) }, async () => {
+      await this.loadAllStatsData();
+      this.setData({ view: "expense" }, () => this.resetPageScroll());
+    });
   },
 
   buildExpenseEntryNote(items = [], monthKey, options = {}) {
@@ -1209,7 +1575,8 @@ Page({
     const productId = String(e.currentTarget.dataset.productId || "").trim();
     if (!recordId) return;
 
-    const record = (this._settlementRecordMap || {})[recordId];
+    const record = (this._settlementRecordMap || {})[recordId]
+      || (this._settlementRecords || []).find((item) => String(item && (item._id || item.id) || "") === recordId);
     if (!record) return;
 
     const allSettlementItems = (record.settlementItems || []).map((item, index) => ({
@@ -1225,28 +1592,44 @@ Page({
       return String(item.id || item.productId || "").trim() === productId;
     });
 
-    const currentItem = settlementItems[0] || allSettlementItems[0] || null;
-    const currentQty = toNumber(currentItem?.soldQty || 1);
-    const currentGross = toNumber(currentItem?.totalPrice != null ? currentItem.totalPrice : toNumber(currentItem?.price) * currentQty);
-    const currentRate = toNumber(currentItem?.rate);
-    const currentCommission = currentGross * (currentRate / 100);
-    const allGross = allSettlementItems.reduce((sum, item) => sum + toNumber(item.totalPrice != null ? item.totalPrice : toNumber(item.price) * toNumber(item.soldQty || 1)), 0);
-    const currentActualIncome = currentItem && currentItem.actualIncome != null
-      ? toNumber(currentItem.actualIncome)
-      : (allGross > 0 ? (toNumber(record.actualIncome) * currentGross) / allGross : 0);
+    const detailMetrics = computeSettlementRecordMetrics(record);
+    const detailRate = detailMetrics.gross > 0 ? detailMetrics.commission / detailMetrics.gross * 100 : 0;
+    const createdDate = record.createdAt instanceof Date ? record.createdAt : new Date(record.createdAt || `${record.date || ""}T00:00:00`);
+    const createdTime = Number.isNaN(createdDate.getTime()) ? "" : `${String(createdDate.getHours()).padStart(2, "0")}:${String(createdDate.getMinutes()).padStart(2, "0")}:${String(createdDate.getSeconds()).padStart(2, "0")}`;
+    const settlementNo = record.settlementNo || `JS${String(record.date || "").replace(/-/g, "")}${String(recordId).replace(/\D/g, "").slice(-4).padStart(4, "0")}`;
+    const itemActualTotal = settlementItems.reduce((sum, item) => sum + toNumber(item.saleAmount != null ? item.saleAmount : item.totalPrice), 0);
+    const detailItems = settlementItems.map((item) => {
+      const qty = Math.max(0, toNumber(item.soldQty || 1));
+      const gross = toNumber(item.totalPrice != null ? item.totalPrice : toNumber(item.price) * qty);
+      const rateFraction = item.rateFraction != null ? toNumber(item.rateFraction) : toNumber(item.rate) / 100;
+      return {
+        ...item,
+        title: item.role || item.title || item.series || item.ip || item.id || "已结算商品",
+        coverImage: item.coverImage || item.image || item.imageUrl || (Array.isArray(item.images) ? item.images[0] : "") || (this._productImageMap && this._productImageMap[String(item.productId || item.id || "")]) || "",
+        typeText: item.type || item.customType || "未分类",
+        unitPrice: fmtMoney(toNumber(item.price)),
+        payableDisplay: fmtMoney(item.payableAmount != null ? toNumber(item.payableAmount) : Math.max(0, gross * (1 - rateFraction))),
+        soldQty: qty
+      };
+    });
 
     this.setData({
       previousView: this.data.view || "income",
       settledDetail: record,
-      settlementItems,
+      settlementItems: detailItems,
       settlementItemCount: settlementItems.length,
       settlementVouchers: [],
-      settledDetailPayable: fmt2(currentItem?.payableAmount != null ? toNumber(currentItem.payableAmount) : Math.max(0, currentGross - currentCommission)),
-      settledDetailGross: fmt2(currentGross),
-      settledDetailCommission: fmt2(currentCommission),
-      settledDetailActualIncome: fmt2(currentActualIncome),
-      settledDetailRateText: `${currentRate.toFixed(0)}%`,
+      settledDetailPayable: fmt2(detailMetrics.payable),
+      settledDetailGross: fmt2(detailMetrics.gross),
+      settledDetailCommission: fmt2(detailMetrics.commission),
+      settledDetailActualIncome: fmt2(detailMetrics.actualIncome),
+      settledDetailRateText: `${detailRate.toFixed(0)}%`,
       settledDetailUserInitial: String(record.userNickname || "寄").slice(0, 1),
+      settledDetailTime: `${record.date || ""} ${record.time || createdTime}`.trim(),
+      settledDetailNo: settlementNo,
+      settledDetailTransferTime: String(record.transferTime || `${record.date || ""} ${record.time || createdTime}`).trim(),
+      settledDetailTransferNote: record.transferNote || `谷物手账结算款-${record.userNickname || "寄售用户"}`,
+      settledDetailItemActualTotal: fmt2(itemActualTotal),
       view: "settledDetail"
     });
 
@@ -1329,7 +1712,10 @@ Page({
   },
 
   goBackHome() {
-    this.setData({ view: "home" });
+    this.setData({ view: "home", statMode: this.data.homeStatMode, showMonthPanel: false }, () => {
+      this.applyModeStats();
+      this.syncIncomeSigns();
+    });
   },
 
   goUserFromIncome(e) {
@@ -1378,11 +1764,28 @@ Page({
   },
 
   onExpenseAmountInput(e) {
-    this.setData({ expenseFormAmount: e.detail.value || "" });
+    const raw = String(e.detail.value || "").replace(/[^\d.]/g, "");
+    const parts = raw.split(".");
+    const normalized = parts.length > 1 ? `${parts.shift()}.${parts.join("").slice(0, 2)}` : raw;
+    this.setData({ expenseFormAmount: normalized.slice(0, 12) });
+  },
+
+  onExpenseNameInput(e) {
+    this.setData({ expenseFormName: String(e.detail.value || "").slice(0, 30) });
   },
 
   onExpenseNoteInput(e) {
-    this.setData({ expenseFormNote: e.detail.value || "" });
+    this.setData({ expenseFormNote: String(e.detail.value || "").slice(0, 200) });
+  },
+
+  onExpenseFormTypeTap(e) {
+    const type = e.currentTarget.dataset.type || "material";
+    if (this.data.expenseFormMode === "edit" && type !== this.data.expenseFormType) {
+      wx.showToast({ title: "编辑时不可更换支出类型", icon: "none" });
+      return;
+    }
+    const config = getExpenseConfig(type);
+    this.setData({ expenseFormType: type, view: config.formView });
   },
 
   onExpenseMaterialItemNameInput(e) {
@@ -1408,8 +1811,14 @@ Page({
       sizeType: ["compressed"],
       sourceType: ["album", "camera"],
       success: (res) => {
-        const next = current.concat(res.tempFilePaths || []).slice(0, 3);
+        const tempFiles = Array.isArray(res.tempFiles) ? res.tempFiles : [];
+        const oversized = tempFiles.some((file) => toNumber(file && file.size) > 5 * 1024 * 1024);
+        const accepted = tempFiles.length
+          ? tempFiles.filter((file) => toNumber(file && file.size) <= 5 * 1024 * 1024).map((file) => file.path)
+          : (res.tempFilePaths || []);
+        const next = current.concat(accepted).slice(0, 3);
         this.setData({ expenseVoucherImages: next });
+        if (oversized) wx.showToast({ title: "单张图片不能超过 5MB", icon: "none" });
       }
     });
   },
@@ -1423,12 +1832,23 @@ Page({
   },
 
   async submitExpenseForm() {
-    const expenseType = getExpenseTypeByView(this.data.view);
+    const expenseType = this.data.expenseFormType || getExpenseTypeByView(this.data.view);
     const isMaterial = expenseType === "material";
     const expenseConfig = getExpenseConfig(expenseType);
     const amount = Number(this.data.expenseFormAmount);
     const date = this.data.expenseFormDate;
     const note = (this.data.expenseFormNote || "").trim();
+    const name = (this.data.expenseFormName || "").trim();
+
+    if (expenseType === "other" && !this.data.otherExpenseAvailable) {
+      wx.showModal({
+        title: "需要部署云函数",
+        content: "当前云端 dataAccess 仍为旧版，请上传并部署最新云函数后再添加其他支出。",
+        showCancel: false,
+        confirmText: "知道了"
+      });
+      return;
+    }
 
     if (!Number.isFinite(amount) || amount <= 0) {
       wx.showToast({ title: isMaterial ? "请填写材料支出金额" : `请填写${expenseConfig.title}金额`, icon: "none" });
@@ -1439,6 +1859,10 @@ Page({
       return;
     }
 
+    if (!name) {
+      wx.showToast({ title: "请填写支出名称", icon: "none" });
+      return;
+    }
     const now = new Date();
     const today = formatDate(now);
     if (date > today) {
@@ -1446,27 +1870,15 @@ Page({
       return;
     }
 
-    if (isMaterial && !this.data.expenseMaterialPreset) {
-      wx.showToast({ title: "请选择或填写支出项目", icon: "none" });
-      return;
-    }
-
-    const itemName = isMaterial
-      ? (this.data.expenseMaterialPreset === "custom"
-        ? (this.data.expenseMaterialItemName || "").trim()
-        : ({ box: "包装盒", protect: "防撞材料", bag: "透明袋", label: "标签纸" }[this.data.expenseMaterialPreset] || "其他耗材"))
-      : expenseConfig.itemName;
-
-    if (isMaterial && this.data.expenseMaterialPreset === "custom" && !itemName) {
-      wx.showToast({ title: "请填写自定义项目名称", icon: "none" });
-      return;
-    }
+    const itemName = name;
 
     const collection = expenseConfig.collection;
     const payload = {
       amount: Number(amount.toFixed(2)),
       date,
       note,
+      name,
+      vouchers: this.data.expenseVoucherImages || [],
       updatedAt: new Date()
     };
 
@@ -1477,6 +1889,7 @@ Page({
 
     try {
       wx.showLoading({ title: "保存中", mask: true });
+      payload.vouchers = await ensureCloudImages(payload.vouchers, "expense-vouchers");
       if (this.data.expenseFormMode === "edit" && this.data.editingExpenseId) {
         await dataAccessService.updateDocById(collection, this.data.editingExpenseId, payload);
       } else {
@@ -1490,7 +1903,7 @@ Page({
       });
       wx.showToast({ title: "保存成功", icon: "success" });
 
-      const nextView = expenseConfig.listView;
+      const nextView = "expense";
       this.setData({
         view: nextView,
         expenseFormMode: "create",
@@ -1498,13 +1911,22 @@ Page({
         expenseFormAmount: "",
         expenseFormDate: "",
         expenseFormNote: "",
+        expenseFormName: "",
         expenseMaterialPreset: "",
         expenseMaterialItemName: "",
         expenseVoucherImages: []
       });
 
       await this.loadAllStatsData();
-      this.setData({ view: nextView });
+      this.setData({
+        view: nextView,
+        expenseTypeFilter: "all",
+        expenseTypeFilterIndex: 0,
+        expenseTypeFilterLabel: "全部类型"
+      }, () => {
+        this.rebuildExpenseOverview();
+        this.resetPageScroll();
+      });
     } catch (error) {
       await addOperationLog({
         title: this.data.expenseFormMode === "edit" ? "编辑支出" : "新增支出",
@@ -1520,7 +1942,9 @@ Page({
       const normalized = msg.toLowerCase();
       
       if (
+        (error && error.code === "COLLECTION_NOT_FOUND") ||
         errCode === -502005 ||
+        normalized.includes("数据集合尚未创建") ||
         normalized.includes("does not exist") ||
         normalized.includes("not exist") ||
         normalized.includes("not exists") ||
@@ -1560,10 +1984,710 @@ Page({
     this.setData({ techServiceStatMode: mode });
   },
 
+  rebuildSalesAmountViews() {
+    const monthKey = this.data.selectedMonth;
+    const isAll = this.data.salesAmountMode === "all";
+    const records = (this._settlementRecords || []).filter((record) => {
+      const recordMonth = getMonthKey(record && record.date);
+      return isAll ? (recordMonth && recordMonth <= monthKey) : recordMonth === monthKey;
+    });
+    const dayMap = new Map();
+    const userKeys = new Set();
+    let totalAmount = 0;
+    let totalGoods = 0;
+
+    records.forEach((record, recordIndex) => {
+      const date = String(record && record.date || "").slice(0, 10);
+      if (!date) return;
+      const metrics = computeSettlementRecordMetrics(record);
+      const amount = metrics.actualIncome;
+      const items = Array.isArray(record && record.settlementItems) ? record.settlementItems : [];
+      const qty = items.reduce((sum, item) => sum + Math.max(0, toNumber(item && item.soldQty)), 0);
+      const userKey = String(record && (record.userId || record.userNickname) || "other");
+      const userName = String(record && record.userNickname || "其他用户");
+      const userAvatar = String(record && (record.userAvatar || record.avatarUrl) || "");
+      totalAmount += amount;
+      totalGoods += qty;
+      userKeys.add(userKey);
+      if (!dayMap.has(date)) dayMap.set(date, { date, amountRaw: 0, goods: 0, orders: 0, users: new Map() });
+      const day = dayMap.get(date);
+      day.amountRaw += amount;
+      day.goods += qty;
+      day.orders += 1;
+      if (!day.users.has(userKey)) day.users.set(userKey, { key: userKey, name: userName, avatar: userAvatar, amountRaw: 0, goods: 0, products: [] });
+      const user = day.users.get(userKey);
+      user.amountRaw += amount;
+      user.goods += qty;
+      const grossTotal = items.reduce((sum, item) => sum + Math.max(0, toNumber(item && (item.totalPrice != null ? item.totalPrice : toNumber(item.price) * toNumber(item.soldQty)))), 0);
+      items.forEach((item, itemIndex) => {
+        const itemQty = Math.max(0, toNumber(item && item.soldQty));
+        const gross = Math.max(0, toNumber(item && (item.totalPrice != null ? item.totalPrice : toNumber(item.price) * itemQty)));
+        const saleAmount = item && item.saleAmount != null
+          ? toNumber(item.saleAmount)
+          : (grossTotal > 0 ? amount * gross / grossTotal : 0);
+        const productKey = String(item && (item.id || item.productId) || "").trim();
+        const snapshotImages = Array.isArray(item && item.images) ? item.images : [];
+        user.products.push({
+          key: `${record._id || record.id || recordIndex}-${item.id || item.productId || itemIndex}`,
+          name: item.role || item.series || item.ip || item.id || "已结算商品",
+          type: item.type || item.customType || "未分类",
+          image: snapshotImages[0] || item.coverImage || item.image || item.imageUrl || (this._productImageMap && this._productImageMap[productKey]) || "",
+          listPrice: fmtMoney(toNumber(item.price)),
+          quantity: itemQty,
+          actualPrice: fmtMoney(saleAmount),
+          actualPriceRaw: saleAmount
+        });
+      });
+    });
+
+    const [, monthText] = String(monthKey || "").split("-");
+    const daysInMonth = new Date(Number(String(monthKey).slice(0, 4)), Number(monthText), 0).getDate() || 31;
+    const maxAmount = Math.max(1, ...Array.from(dayMap.values()).map((item) => item.amountRaw));
+    let salesAmountDays = Array.from({ length: daysInMonth }, (_, index) => {
+      const date = `${monthKey}-${String(index + 1).padStart(2, "0")}`;
+      const source = dayMap.get(date) || { date, amountRaw: 0, goods: 0, orders: 0, users: new Map() };
+      return {
+        date,
+        dateLabel: date.slice(5),
+        axisLabel: `${Number(monthText)}/${index + 1}`,
+        weekday: `（周${"日一二三四五六"[new Date(date.replace(/-/g, "/")).getDay()]}）`,
+        day: index + 1,
+        amountRaw: source.amountRaw,
+        amount: fmtMoney(source.amountRaw),
+        goods: source.goods,
+        orders: source.orders,
+        userCount: source.users.size,
+        barHeight: Math.max(source.amountRaw > 0 ? 8 : 2, Math.round(source.amountRaw / maxAmount * 100)),
+        users: Array.from(source.users.values()).map((user) => ({ ...user, amount: fmtMoney(user.amountRaw), initial: user.name.slice(0, 1) }))
+      };
+    });
+    if (isAll) {
+      const monthKeys = [];
+      let cursor = monthKey;
+      for (let index = 0; index < 12; index += 1) {
+        monthKeys.unshift(cursor);
+        cursor = this.getPrevMonth(cursor);
+      }
+      salesAmountDays = monthKeys.map((key) => {
+        const monthRecords = records.filter((record) => getMonthKey(record && record.date) === key);
+        const amountRaw = monthRecords.reduce((sum, record) => sum + computeSettlementRecordMetrics(record).actualIncome, 0);
+        const goods = monthRecords.reduce((sum, record) => sum + (record.settlementItems || []).reduce((itemSum, item) => itemSum + Math.max(0, toNumber(item && item.soldQty)), 0), 0);
+        return {
+          date: key,
+          dateLabel: key,
+          axisLabel: key.slice(2).replace("-", "/"),
+          amountRaw,
+          amount: fmtMoney(amountRaw),
+          goods
+        };
+      });
+    }
+    const populatedDays = Array.from(dayMap.values()).map((source) => ({
+      date: source.date,
+      dateLabel: source.date.slice(5),
+      weekday: `（周${"日一二三四五六"[new Date(source.date.replace(/-/g, "/")).getDay()]}）`,
+      weekdayShort: `周${"日一二三四五六"[new Date(source.date.replace(/-/g, "/")).getDay()]}`,
+      amountRaw: source.amountRaw,
+      amount: fmtMoney(source.amountRaw),
+      goods: source.goods,
+      orders: source.orders,
+      userCount: source.users.size,
+      users: Array.from(source.users.values()).map((user) => ({ ...user, amount: fmtMoney(user.amountRaw), initial: user.name.slice(0, 1) }))
+    })).filter((item) => item.amountRaw > 0).sort((a, b) => b.date.localeCompare(a.date));
+    const previous = this.data.previousMonthStatsRaw || {};
+    const selectedMonthAmount = (this._settlementRecords || [])
+      .filter((record) => getMonthKey(record && record.date) === monthKey)
+      .reduce((sum, record) => sum + computeSettlementRecordMetrics(record).actualIncome, 0);
+    const trend = this.buildTrend(selectedMonthAmount, previous.actualIncomeTotal);
+    this.setData({
+      salesAmountTotal: fmtMoney(totalAmount),
+      salesAmountNumber: Number(totalAmount || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+      salesAmountTrendText: trend.text,
+      salesAmountTrendClass: trend.cls,
+      salesAmountDays,
+      salesAmountRecentDays: populatedDays.slice(0, 5),
+      salesRecordSummary: { amount: fmtMoney(totalAmount), users: userKeys.size, goods: totalGoods, orders: records.length },
+      salesRecordDays: populatedDays,
+      salesRecordDateRange: `${monthKey}-01 ~ ${monthKey}-${String(daysInMonth).padStart(2, "0")}`,
+      expandedSalesDate: populatedDays.some((item) => item.date === this.data.expandedSalesDate) ? this.data.expandedSalesDate : (populatedDays[0] && populatedDays[0].date || "")
+    }, () => {
+      if (this.data.view === "salesAmount") this.scheduleSalesTrendChart();
+    });
+  },
+
+  switchSalesAmountMode(e) {
+    const mode = String(e.currentTarget.dataset.mode || "");
+    if (!mode || mode === this.data.salesAmountMode) return;
+    this.setData({ salesAmountMode: mode, salesChartTooltip: null }, () => this.rebuildSalesAmountViews());
+  },
+
+  switchSalesChartMetric(e) {
+    const metric = String(e.currentTarget.dataset.metric || "");
+    if (!metric || metric === this.data.salesChartMetric) return;
+    this.setData({ salesChartMetric: metric, salesChartTooltip: null }, () => this.scheduleSalesTrendChart());
+  },
+
+  openSalesAmount() {
+    this.setData({ statMode: "month", salesAmountMode: "month" }, () => {
+      this.rebuildSalesAmountViews();
+      this.navigateSalesView("salesAmount", { salesChartTooltip: null }, () => this.scheduleSalesTrendChart());
+    });
+  },
+
+  openDealCount() {
+    this.setData({ statMode: "month", salesAmountMode: "month" }, () => {
+      this.rebuildSalesAmountViews();
+      this.rebuildDealCountViews();
+      this.rebuildSoldDealViews();
+      this.navigateSalesView("dealCount");
+    });
+  },
+
+  openDealRankingUser(e) {
+    const key = String(e.currentTarget.dataset.key || "");
+    const user = (this.data.dealCountRanking || []).find((item) => item.key === key);
+    if (!user) return;
+    this.navigateSalesView("dealUser", { selectedDealUser: user });
+  },
+
+  rebuildDealCountViews() {
+    const monthKey = this.data.selectedMonth;
+    const now = new Date();
+    const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+    const anchor = monthKey === currentMonth
+      ? new Date(now.getFullYear(), now.getMonth(), now.getDate())
+      : new Date(Number(monthKey.slice(0, 4)), Number(monthKey.slice(5, 7)), 0);
+    const start = new Date(anchor);
+    start.setDate(anchor.getDate() - ((anchor.getDay() + 6) % 7));
+    const end = new Date(start);
+    end.setDate(start.getDate() + 6);
+    const previousStart = new Date(start);
+    previousStart.setDate(start.getDate() - 7);
+    const previousEnd = new Date(start);
+    previousEnd.setDate(start.getDate() - 1);
+    const dayMap = new Map();
+    const rankingMap = new Map();
+    let total = 0;
+    let previousTotal = 0;
+
+    (this._settlementRecords || []).forEach((record) => {
+      const dateText = String(record && record.date || "").slice(0, 10);
+      const date = this.normalizeDateValue(dateText && dateText.replace(/-/g, "/"));
+      if (!date) return;
+      date.setHours(0, 0, 0, 0);
+      const qty = (Array.isArray(record.settlementItems) ? record.settlementItems : [])
+        .reduce((sum, item) => sum + Math.max(0, toNumber(item && item.soldQty)), 0);
+      if (date >= previousStart && date <= previousEnd) previousTotal += qty;
+      if (date < start || date > end) return;
+      total += qty;
+      const key = String(record.userId || record.userNickname || "other");
+      const name = String(record.userNickname || "其他用户");
+      if (!dayMap.has(dateText)) dayMap.set(dateText, { goods: 0, records: [] });
+      dayMap.get(dateText).goods += qty;
+      dayMap.get(dateText).records.push({
+        key: String(record._id || record.id || `${dateText}-${key}`),
+        userKey: key,
+        name,
+        avatar: String(record.userAvatar || record.avatarUrl || ""),
+        goods: qty,
+        time: String(record.settledAt || record.updatedAt || record.createdAt || record.date || "").slice(11, 16) || "--:--",
+        types: topLabels((record.settlementItems || []).map((item) => item.type || item.customType || item.ip || "其他"), 3).join("、") || "其他"
+      });
+      const current = rankingMap.get(key) || { key, name, avatar: String(record.userAvatar || record.avatarUrl || ""), goods: 0 };
+      current.goods += qty;
+      rankingMap.set(key, current);
+    });
+
+    const days = Array.from({ length: 7 }, (_, index) => {
+      const date = new Date(start);
+      date.setDate(start.getDate() + index);
+      const key = formatDate(date);
+      const source = dayMap.get(key) || { goods: 0, records: [] };
+      return {
+        date: key,
+        dateLabel: `${String(date.getMonth() + 1).padStart(2, "0")}/${String(date.getDate()).padStart(2, "0")}`,
+        weekday: `周${"日一二三四五六"[date.getDay()]}`,
+        goods: source.goods,
+        records: source.records,
+        isActive: key === formatDate(anchor)
+      };
+    });
+    let ranking = Array.from(rankingMap.values())
+      .sort((left, right) => right.goods - left.goods || left.name.localeCompare(right.name))
+      .map((item, index) => ({ ...item, rank: index + 1, initial: item.name.slice(0, 1) }));
+    let recent = days.slice().reverse().flatMap((day) => day.records.map((record) => ({
+      ...record,
+      date: day.date,
+      dateText: day.date === formatDate(anchor) ? `今天 ${record.time}` : `${day.dateLabel} ${record.time}`,
+      initial: record.name.slice(0, 1)
+    }))).slice(0, 3);
+    let displayDays = days;
+    let displayTotal = total;
+    let rangeText = monthKey === currentMonth ? "本周" : `${days[0].dateLabel}-${days[6].dateLabel}`;
+    if (this.data.statMode === "all") {
+      const cumulativeRanking = new Map();
+      const cumulativeRecent = [];
+      displayTotal = 0;
+      (this._settlementRecords || []).forEach((record, index) => {
+        const recordMonth = getMonthKey(record && record.date);
+        if (!recordMonth || recordMonth > monthKey) return;
+        const items = Array.isArray(record && record.settlementItems) ? record.settlementItems : [];
+        const qty = items.reduce((sum, item) => sum + Math.max(0, toNumber(item && item.soldQty)), 0);
+        const key = String(record.userId || record.userNickname || "other");
+        const name = String(record.userNickname || "其他用户");
+        const current = cumulativeRanking.get(key) || { key, name, avatar: String(record.userAvatar || record.avatarUrl || ""), goods: 0 };
+        current.goods += qty;
+        cumulativeRanking.set(key, current);
+        displayTotal += qty;
+        cumulativeRecent.push({
+          key: String(record._id || record.id || `${record.date}-${index}`),
+          name,
+          avatar: String(record.userAvatar || record.avatarUrl || ""),
+          goods: qty,
+          types: topLabels(items.map((item) => item.type || item.customType || item.ip || "其他"), 3).join("、") || "其他",
+          dateText: String(record.date || ""),
+          initial: name.slice(0, 1)
+        });
+      });
+      ranking = Array.from(cumulativeRanking.values())
+        .sort((left, right) => right.goods - left.goods || left.name.localeCompare(right.name))
+        .map((item, index) => ({ ...item, rank: index + 1, initial: item.name.slice(0, 1) }));
+      recent = cumulativeRecent.sort((a, b) => b.dateText.localeCompare(a.dateText)).slice(0, 3);
+      displayDays = (this.data.salesAmountDays || []).slice(-7).map((item) => ({
+        date: item.date,
+        dateLabel: String(item.date || "").slice(5),
+        weekday: String(item.date || "").slice(0, 4),
+        goods: item.goods,
+        isActive: item.date === monthKey
+      }));
+      rangeText = `累计至 ${monthKey}`;
+    }
+    let trendText = "较上周 --";
+    let trendClass = "trend-neutral";
+    if (previousTotal === 0 && total > 0) trendText = "上周无数据";
+    else if (previousTotal > 0) {
+      const percent = (total - previousTotal) / previousTotal * 100;
+      trendText = `较上周 ${percent >= 0 ? "↑" : "↓"}${Math.abs(percent).toFixed(1)}%`;
+      trendClass = percent > 0 ? "trend-bad" : percent < 0 ? "trend-good" : "trend-neutral";
+    }
+    if (this.data.statMode === "all") {
+      const monthlyTrend = this.buildTrend(
+        this.data.monthStatsRaw && this.data.monthStatsRaw.settledGoodsCount,
+        this.data.previousMonthStatsRaw && this.data.previousMonthStatsRaw.settledGoodsCount
+      );
+      trendText = monthlyTrend.text;
+      trendClass = monthlyTrend.cls;
+    }
+    const chartMax = Math.max(1, ...displayDays.map((item) => toNumber(item.goods)));
+    const chartPoints = displayDays.map((item, index) => ({
+      x: 5 + index * 48,
+      y: 94 - (14 + 72 * toNumber(item.goods) / chartMax)
+    }));
+    const smoothPoints = [];
+    chartPoints.slice(0, -1).forEach((point, index) => {
+      const p0 = chartPoints[Math.max(0, index - 1)];
+      const p1 = point;
+      const p2 = chartPoints[index + 1];
+      const p3 = chartPoints[Math.min(chartPoints.length - 1, index + 2)];
+      for (let step = 0; step < 8; step += 1) {
+        const t = step / 8;
+        const t2 = t * t;
+        const t3 = t2 * t;
+        smoothPoints.push({
+          x: .5 * ((2 * p1.x) + (-p0.x + p2.x) * t + (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 + (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3),
+          y: .5 * ((2 * p1.y) + (-p0.y + p2.y) * t + (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 + (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3)
+        });
+      }
+    });
+    smoothPoints.push(chartPoints[chartPoints.length - 1]);
+    const chartSegments = smoothPoints.slice(0, -1).map((point, index) => {
+      const next = smoothPoints[index + 1];
+      const dx = next.x - point.x;
+      const dy = next.y - point.y;
+      return {
+        key: index,
+        x: point.x,
+        y: point.y,
+        width: Math.sqrt(dx * dx + dy * dy),
+        angle: Math.atan2(dy, dx) * 180 / Math.PI
+      };
+    });
+    this.setData({
+      dealCountTotal: displayTotal,
+      dealCountTrendText: trendText,
+      dealCountTrendClass: trendClass,
+      dealCountDays: displayDays,
+      dealChartSegments: chartSegments,
+      dealChartLastPoint: chartPoints[chartPoints.length - 1] || { x: 0, y: 0 },
+      dealChartClipPath: smoothPoints.map((point) => `${point.x}rpx ${point.y}rpx`).concat(["293rpx 106rpx", "5rpx 106rpx"]).join(","),
+      dealCountRanking: ranking.slice(0, 5),
+      dealCountRecent: recent,
+      dealCountRangeText: rangeText
+    });
+  },
+
+  rebuildSoldDealViews() {
+    const userMap = this._statsUserMap || {};
+    const dayMap = new Map();
+    (this._products || []).forEach((product, productIndex) => {
+      const batches = Array.isArray(product && product.soldBatches) ? product.soldBatches : [];
+      batches.forEach((batch, batchIndex) => {
+        const soldDate = this.normalizeDateValue(batch && batch.soldAt);
+        if (!soldDate) return;
+        const date = formatDate(soldDate);
+        const qty = Math.max(0, toNumber(batch && batch.qty));
+        if (!qty) return;
+        const fallbackUnitPrice = toNumber(batch && batch.price != null ? batch.price : product.price);
+        const amount = Math.max(0, toNumber(batch && batch.saleAmount != null ? batch.saleAmount : fallbackUnitPrice * qty));
+        const unitPrice = batch && batch.saleAmount != null && qty ? amount / qty : fallbackUnitPrice;
+        const userKey = String(product.ownerUserId || product.owner || product.userNickname || "other").trim() || "other";
+        const userSource = userMap[String(product.ownerUserId || "")] || {};
+        const userName = String(userSource.nickname || userSource.name || product.owner || product.userNickname || "其他用户");
+        const avatar = String(userSource.avatarUrl || userSource.avatar || product.userAvatar || "");
+        const images = Array.isArray(product.images) ? product.images : [];
+        const event = {
+          key: `${product._id || product.id || productIndex}-${batchIndex}`,
+          date,
+          time: `${String(soldDate.getHours()).padStart(2, "0")}:${String(soldDate.getMinutes()).padStart(2, "0")}`,
+          userKey,
+          userName,
+          avatar,
+          qty,
+          amount,
+          amountDisplay: fmtMoney(amount),
+          unitPrice,
+          unitPriceDisplay: fmtMoney(unitPrice),
+          productName: [product.ip, product.role, product.series].filter(Boolean).join("-") || product.id || "商品",
+          type: product.customType || product.type || "其他",
+          image: images[0] || product.coverImage || product.image || ""
+        };
+        if (!dayMap.has(date)) dayMap.set(date, []);
+        dayMap.get(date).push(event);
+      });
+    });
+    const allDays = Array.from(dayMap.entries()).map(([date, events]) => {
+      const users = new Map();
+      events.forEach((event) => {
+        const user = users.get(event.userKey) || { key: event.userKey, name: event.userName, avatar: event.avatar, goods: 0, amountRaw: 0, products: [] };
+        user.goods += event.qty;
+        user.amountRaw += event.amount;
+        user.products.push({
+          key: event.key,
+          name: event.productName,
+          type: event.type,
+          image: event.image,
+          quantity: event.qty,
+          listPrice: event.unitPriceDisplay,
+          actualPrice: event.amountDisplay,
+          actualPriceRaw: event.amount
+        });
+        users.set(event.userKey, user);
+      });
+      const dateObject = this.normalizeDateValue(date.replace(/-/g, "/"));
+      const goods = events.reduce((sum, event) => sum + event.qty, 0);
+      const amountRaw = events.reduce((sum, event) => sum + event.amount, 0);
+      return {
+        date,
+        isToday: date === formatDate(new Date()),
+        dateLabel: date,
+        shortDate: date.slice(5),
+        weekdayShort: `周${"日一二三四五六"[dateObject.getDay()]}`,
+        goods,
+        amountRaw,
+        amount: fmtMoney(amountRaw),
+        userCount: users.size,
+        users: Array.from(users.values()).map((user) => ({ ...user, amount: fmtMoney(user.amountRaw), initial: user.name.slice(0, 1) })),
+        events: events.slice().sort((left, right) => right.time.localeCompare(left.time))
+      };
+    }).sort((left, right) => right.date.localeCompare(left.date));
+    this._soldDealDays = allDays;
+
+    const now = new Date();
+    const selectedAnchor = this.normalizeDateValue(String(this.data.dealCountAnchorDate || "").replace(/-/g, "/")) || now;
+    const anchor = new Date(selectedAnchor.getFullYear(), selectedAnchor.getMonth(), selectedAnchor.getDate());
+    const weekStart = new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate() - ((anchor.getDay() + 6) % 7));
+    const weekEnd = new Date(weekStart);
+    weekEnd.setDate(weekStart.getDate() + 6);
+    const weekDays = Array.from({ length: 7 }, (_, index) => {
+      const dateObject = new Date(weekStart);
+      dateObject.setDate(weekStart.getDate() + index);
+      const date = formatDate(dateObject);
+      return allDays.find((day) => day.date === date) || { date, shortDate: date.slice(5), weekdayShort: `周${"日一二三四五六"[dateObject.getDay()]}`, goods: 0, amountRaw: 0, amount: fmtMoney(0), userCount: 0, users: [], events: [] };
+    });
+    const weekEvents = weekDays.flatMap((day) => day.events);
+    const weekUserMap = new Map();
+    weekDays.forEach((day) => day.users.forEach((user) => {
+      const current = weekUserMap.get(user.key) || { ...user, goods: 0, amountRaw: 0, products: [] };
+      current.goods += user.goods;
+      current.amountRaw += user.amountRaw;
+      current.products.push(...user.products);
+      weekUserMap.set(user.key, current);
+    }));
+    const ranking = Array.from(weekUserMap.values()).sort((a, b) => b.goods - a.goods).map((user, index) => ({ ...user, rank: index + 1, amount: fmtMoney(user.amountRaw) }));
+    const total = weekDays.reduce((sum, day) => sum + day.goods, 0);
+    const previousStart = new Date(weekStart); previousStart.setDate(weekStart.getDate() - 7);
+    const previousEnd = new Date(weekStart); previousEnd.setDate(weekStart.getDate() - 1);
+    const previousTotal = allDays.filter((day) => {
+      const date = this.normalizeDateValue(day.date.replace(/-/g, "/"));
+      return date >= previousStart && date <= previousEnd;
+    }).reduce((sum, day) => sum + day.goods, 0);
+    let trendText = "较上周 --";
+    let trendClass = "trend-neutral";
+    if (!previousTotal && total) trendText = "上周无数据";
+    else if (previousTotal) {
+      const percent = (total - previousTotal) / previousTotal * 100;
+      trendText = `较上周 ${percent >= 0 ? "↑" : "↓"}${Math.abs(percent).toFixed(1)}%`;
+      trendClass = percent > 0 ? "trend-bad" : percent < 0 ? "trend-good" : "trend-neutral";
+    }
+    const chartMax = Math.max(1, ...weekDays.map((day) => day.goods));
+    const points = weekDays.map((day, index) => ({ x: 5 + index * 48, y: 94 - (14 + 72 * day.goods / chartMax) }));
+    const segments = points.slice(0, -1).map((point, index) => {
+      const next = points[index + 1]; const dx = next.x - point.x; const dy = next.y - point.y;
+      return { key: index, x: point.x, y: point.y, width: Math.sqrt(dx * dx + dy * dy), angle: Math.atan2(dy, dx) * 180 / Math.PI };
+    });
+    this.setData({
+      dealCountTotal: total,
+      dealCountTrendText: trendText,
+      dealCountTrendClass: trendClass,
+      dealCountDays: weekDays.map((day) => ({ date: day.date, dateLabel: day.shortDate, weekday: day.weekdayShort, goods: day.goods, isActive: day.date === formatDate(anchor) })),
+      dealCountRanking: ranking.slice(0, 5),
+      dealCountRecent: weekEvents.slice().sort((a, b) => `${b.date} ${b.time}`.localeCompare(`${a.date} ${a.time}`)).slice(0, 3).map((event) => ({ key: event.key, date: event.date, name: event.userName, avatar: event.avatar, initial: event.userName.slice(0, 1), goods: event.qty, types: event.type, dateText: event.date === formatDate(now) ? `今天 ${event.time}` : `${event.date.slice(5)} ${event.time}` })),
+      dealCountRangeText: formatDate(weekStart) === formatDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7))) ? "本周" : `${formatDate(weekStart).slice(5).replace("-", "/")}-${formatDate(weekEnd).slice(5).replace("-", "/")}`,
+      dealCountAnchorDate: formatDate(anchor),
+      dealCountMaxDate: formatDate(now),
+      dealChartSegments: segments,
+      dealChartLastPoint: points[points.length - 1] || { x: 0, y: 0 },
+      dealChartClipPath: points.map((point) => `${point.x}rpx ${point.y}rpx`).concat(["293rpx 106rpx", "5rpx 106rpx"]).join(",")
+    }, () => this.applyDealRecordFilter());
+  },
+
+  onDealCountDateChange(e) {
+    const value = String(e.detail && e.detail.value || "");
+    if (!value) return;
+    this.setData({ dealCountAnchorDate: value }, () => this.rebuildSoldDealViews());
+  },
+
+  applyDealRecordFilter() {
+    const now = new Date();
+    const filter = this.data.dealRecordFilter || "all";
+    let days = this._soldDealDays || [];
+    if (filter === "week") {
+      const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
+      days = days.filter((day) => this.normalizeDateValue(day.date.replace(/-/g, "/")) >= start);
+    } else if (filter === "month") {
+      const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+      days = days.filter((day) => day.date.startsWith(month));
+    } else if (filter === "custom" && this.data.dealCustomDate) {
+      days = days.filter((day) => day.date === this.data.dealCustomDate);
+    }
+    const users = new Set();
+    days.forEach((day) => day.users.forEach((user) => users.add(user.key)));
+    this.setData({
+      dealRecordDays: days,
+      dealRecordSummary: {
+        days: days.length,
+        goods: days.reduce((sum, day) => sum + day.goods, 0),
+        users: users.size,
+        amount: fmtMoney(days.reduce((sum, day) => sum + day.amountRaw, 0))
+      }
+    });
+  },
+
+  openDealRecords() { this.applyDealRecordFilter(); this.navigateSalesView("dealRecords"); },
+  switchDealRecordFilter(e) { this.setData({ dealRecordFilter: e.currentTarget.dataset.filter || "all" }, () => this.applyDealRecordFilter()); },
+  onDealCustomDate(e) { this.setData({ dealRecordFilter: "custom", dealCustomDate: e.detail.value || "" }, () => this.applyDealRecordFilter()); },
+  openDealDay(e) {
+    const day = (this._soldDealDays || []).find((item) => item.date === String(e.currentTarget.dataset.date || ""));
+    if (!day) return;
+    this.navigateSalesView("dealDay", { selectedDealDay: day });
+  },
+  openDealUser(e) {
+    const key = String(e.currentTarget.dataset.key || "");
+    const day = this.data.selectedDealDay;
+    const user = day && (day.users || []).find((item) => item.key === key);
+    if (!user) return;
+    this.navigateSalesView("dealUser", { selectedDealUser: user });
+  },
+
+  navigateSalesView(nextView, extraData = {}, callback) {
+    const currentView = this.data.view || "home";
+    if (currentView !== nextView) {
+      if (!Array.isArray(this._salesViewHistory)) this._salesViewHistory = [];
+      this._salesViewHistory.push(currentView);
+    }
+    this.setData({ view: nextView, showMonthPanel: false, ...extraData }, () => {
+      this.resetPageScroll();
+      if (typeof callback === "function") callback();
+    });
+  },
+
+  resetPageScroll() {
+    const scrollToTop = () => {
+      if (typeof wx !== "undefined" && wx.pageScrollTo) {
+        wx.pageScrollTo({ scrollTop: 0, duration: 0 });
+      }
+    };
+    if (typeof wx !== "undefined" && wx.nextTick) {
+      wx.nextTick(() => {
+        scrollToTop();
+        setTimeout(scrollToTop, 32);
+      });
+    } else scrollToTop();
+  },
+
+  scheduleSalesTrendChart(selectedIndex = -1) {
+    const render = () => setTimeout(() => this.drawSalesTrendChart(selectedIndex, 0), 32);
+    if (typeof wx !== "undefined" && wx.nextTick) wx.nextTick(render);
+    else render();
+  },
+
+  drawSalesTrendChart(selectedIndex = -1, retryCount = 0) {
+    if (this.data.view !== "salesAmount" || typeof wx === "undefined" || !wx.createSelectorQuery) return;
+    wx.createSelectorQuery().in(this).select("#salesTrendCanvas").fields({ node: true, size: true }).exec((result) => {
+      const canvasInfo = result && result[0];
+      if (!canvasInfo || !canvasInfo.node || !canvasInfo.width || !canvasInfo.height) {
+        if (retryCount < 4) setTimeout(() => this.drawSalesTrendChart(selectedIndex, retryCount + 1), 80);
+        return;
+      }
+      const canvas = canvasInfo.node;
+      const pixelRatio = (wx.getWindowInfo && wx.getWindowInfo().pixelRatio) || (wx.getSystemInfoSync && wx.getSystemInfoSync().pixelRatio) || 1;
+      canvas.width = Math.round(canvasInfo.width * pixelRatio);
+      canvas.height = Math.round(canvasInfo.height * pixelRatio);
+      const context = canvas.getContext("2d");
+      context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+      context.clearRect(0, 0, canvasInfo.width, canvasInfo.height);
+      const rows = this.data.salesAmountDays || [];
+      const width = canvasInfo.width;
+      const height = canvasInfo.height;
+      const pad = { left: 42, right: 12, top: 18, bottom: 32 };
+      const plotWidth = width - pad.left - pad.right;
+      const plotHeight = height - pad.top - pad.bottom;
+      const isGoodsMetric = this.data.salesChartMetric === "goods";
+      const rawMax = Math.max(1, ...rows.map((item) => isGoodsMetric ? toNumber(item.goods) : item.amountRaw));
+      const step = isGoodsMetric ? Math.max(1, Math.ceil(rawMax / 4)) : (rawMax <= 100 ? 25 : rawMax <= 400 ? 100 : Math.ceil(rawMax / 4 / 100) * 100);
+      const yMax = Math.max(step * 4, Math.ceil(rawMax / step) * step);
+      context.font = "10px sans-serif";
+      context.fillStyle = "#727a91";
+      context.strokeStyle = "#e7e4ef";
+      context.lineWidth = 1;
+      context.setLineDash([4, 4]);
+      for (let line = 0; line <= 4; line += 1) {
+        const y = pad.top + plotHeight * line / 4;
+        context.beginPath(); context.moveTo(pad.left, y); context.lineTo(width - pad.right, y); context.stroke();
+        context.fillText(String(yMax - yMax * line / 4), 4, y + 4);
+      }
+      if (!rows.length) return;
+      const points = rows.map((item, index) => ({
+        x: pad.left + plotWidth * index / Math.max(1, rows.length - 1),
+        y: pad.top + plotHeight * (1 - (isGoodsMetric ? toNumber(item.goods) : item.amountRaw) / yMax)
+      }));
+      const gradient = context.createLinearGradient(0, pad.top, 0, pad.top + plotHeight);
+      gradient.addColorStop(0, "rgba(112,55,232,.20)"); gradient.addColorStop(1, "rgba(112,55,232,0)");
+      context.beginPath(); context.moveTo(points[0].x, pad.top + plotHeight);
+      points.forEach((point) => context.lineTo(point.x, point.y));
+      context.lineTo(points[points.length - 1].x, pad.top + plotHeight); context.closePath(); context.fillStyle = gradient; context.fill();
+      context.setLineDash([]); context.strokeStyle = "#6a35e8"; context.lineWidth = 2;
+      context.beginPath(); points.forEach((point, index) => index ? context.lineTo(point.x, point.y) : context.moveTo(point.x, point.y)); context.stroke();
+      points.forEach((point, index) => { context.beginPath(); context.arc(point.x, point.y, index === selectedIndex ? 4 : 3, 0, Math.PI * 2); context.fillStyle = index === selectedIndex ? "#6a35e8" : "#fff"; context.fill(); context.strokeStyle = "#6a35e8"; context.stroke(); });
+      context.fillStyle = "#727a91";
+      const labelIndexes = this.data.salesAmountMode === "all" ? [0, 3, 6, 9, rows.length - 1] : [0, 6, 13, 20, rows.length - 1];
+      labelIndexes.filter((value, index, list) => value < rows.length && list.indexOf(value) === index).forEach((index) => context.fillText(rows[index].axisLabel || String(index + 1), Math.max(2, points[index].x - 11), height - 8));
+      if (selectedIndex >= 0 && points[selectedIndex]) { context.strokeStyle = "#9b7bea"; context.setLineDash([4, 4]); context.beginPath(); context.moveTo(points[selectedIndex].x, points[selectedIndex].y); context.lineTo(points[selectedIndex].x, pad.top + plotHeight); context.stroke(); }
+      this._salesChartGeometry = { left: pad.left, width: plotWidth, count: rows.length };
+    });
+  },
+
+  onSalesChartTouch(e) {
+    const touch = e.touches && e.touches[0];
+    const geometry = this._salesChartGeometry;
+    const rows = this.data.salesAmountDays || [];
+    if (!touch || !geometry || !rows.length) return;
+    const index = Math.max(0, Math.min(rows.length - 1, Math.round((touch.x - geometry.left) / geometry.width * (rows.length - 1))));
+    const item = rows[index];
+    this.setData({ salesChartTooltip: { date: item.dateLabel, value: this.data.salesChartMetric === "goods" ? `${toNumber(item.goods)}件` : item.amount, left: Math.max(12, Math.min(78, touch.x / (geometry.left + geometry.width) * 100)) } });
+    this.scheduleSalesTrendChart(index);
+  },
+
+  openSalesRecords() {
+    this.rebuildSalesAmountViews();
+    this.navigateSalesView("salesRecords");
+  },
+
+  toggleSalesRecordDay(e) {
+    const date = String(e.currentTarget.dataset.date || "");
+    this.setData({ expandedSalesDate: this.data.expandedSalesDate === date ? "" : date });
+  },
+
+  openSalesUserFromRecord(e) {
+    const date = String(e.currentTarget.dataset.date || "");
+    const key = String(e.currentTarget.dataset.key || "");
+    const selectedSalesDay = (this.data.salesRecordDays || []).find((item) => item.date === date);
+    const selectedSalesUser = selectedSalesDay && (selectedSalesDay.users || []).find((item) => item.key === key);
+    if (!selectedSalesDay || !selectedSalesUser) return;
+    this.navigateSalesView("salesUser", { selectedSalesDay, selectedSalesUser: this.enrichSalesUser(selectedSalesUser) });
+  },
+
+  enrichSalesUser(user) {
+    const matchedDays = (this.data.salesRecordDays || []).filter((day) => (day.users || []).some((item) => item.key === user.key));
+    const cumulativeGoods = matchedDays.reduce((sum, day) => {
+      const matched = (day.users || []).find((item) => item.key === user.key);
+      return sum + toNumber(matched && matched.goods);
+    }, 0);
+    return { ...user, cumulativeDays: matchedDays.length, cumulativeGoods };
+  },
+
+  onSalesProductImageError(e) {
+    const index = Number(e.currentTarget.dataset.index);
+    if (!Number.isInteger(index) || index < 0) return;
+    this.setData({ [`selectedSalesUser.products[${index}].image`]: "" });
+  },
+
+  openSalesDay(e) {
+    const date = String(e.currentTarget.dataset.date || "");
+    const selectedSalesDay = (this.data.salesRecordDays || []).find((item) => item.date === date);
+    if (!selectedSalesDay) return;
+    this.navigateSalesView("salesDay", { selectedSalesDay });
+  },
+
+  openSalesUser(e) {
+    const key = String(e.currentTarget.dataset.key || "");
+    const day = this.data.selectedSalesDay;
+    const selectedSalesUser = day && (day.users || []).find((item) => item.key === key);
+    if (!selectedSalesUser) return;
+    this.navigateSalesView("salesUser", { selectedSalesUser: this.enrichSalesUser(selectedSalesUser) });
+  },
+
+  goBackSales() {
+    const history = Array.isArray(this._salesViewHistory) ? this._salesViewHistory : [];
+    const nextView = history.pop() || "home";
+    const patch = { view: nextView, showMonthPanel: false };
+    if (nextView === "salesAmount") patch.salesChartTooltip = null;
+    if (nextView === "home") patch.statMode = this.data.homeStatMode;
+    this.setData(patch, () => {
+      this.resetPageScroll();
+      if (nextView === "home") {
+        this.applyModeStats();
+        this.syncIncomeSigns();
+      }
+      if (nextView === "salesAmount") this.scheduleSalesTrendChart();
+    });
+  },
+
   goView(e) {
     const next = e.currentTarget.dataset.view;
     if (!next) return;
-    this.setData({ view: next, showMonthPanel: false });
+    const modePatch = next === "home" ? { statMode: this.data.homeStatMode } : { statMode: "month" };
+    if (next === "material") modePatch.materialStatMode = this.data.statMode;
+    if (next === "logistics") modePatch.logisticsStatMode = this.data.statMode;
+    if (next === "techService") modePatch.techServiceStatMode = this.data.statMode;
+    this.setData({ view: next, showMonthPanel: false, ...modePatch }, () => {
+      this.resetPageScroll();
+      if (next === "home") {
+        this.applyModeStats();
+        this.syncIncomeSigns();
+      }
+      if (next === "income") this.rebuildSettlementRecords();
+    });
   },
 
   goGoodsByStatus(e) {
@@ -1572,10 +2696,30 @@ Page({
   },
 
   switchMode(e) {
-    this.setData({ statMode: e.currentTarget.dataset.mode }, () => {
+    if (e.currentTarget.dataset.mode === this.data.statMode) return;
+    const mode = e.currentTarget.dataset.mode;
+    this.setData({ statMode: mode, homeStatMode: mode }, () => {
       this.applyModeStats();
       this.syncIncomeSigns();
     });
+  },
+
+  buildTrend(current, previous, inverse = false) {
+    const now = toNumber(current);
+    const before = toNumber(previous);
+    if (before === 0) {
+      return {
+        text: now === 0 ? "较上月 --" : "上月无数据",
+        cls: "trend-neutral"
+      };
+    }
+    const percent = ((now - before) / Math.abs(before)) * 100;
+    const direction = percent > 0 ? "↑" : percent < 0 ? "↓" : "";
+    const favorable = inverse ? percent < 0 : percent > 0;
+    return {
+      text: `较上月 ${percent > 0 ? "+" : ""}${percent.toFixed(1)}% ${direction}`.trim(),
+      cls: percent === 0 ? "trend-neutral" : (favorable ? "trend-good" : "trend-bad")
+    };
   },
 
   applyModeStats() {
@@ -1605,6 +2749,12 @@ Page({
           emptyLabel: "暂无记录",
           labelGetter: () => "技术服务"
         });
+    const previous = this.data.previousMonthStatsRaw || {};
+    const heroTrend = this.buildTrend(this.data.monthStatsRaw && this.data.monthStatsRaw.netIncome, previous.netIncome);
+    const salesTrend = this.buildTrend(this.data.monthStatsRaw && this.data.monthStatsRaw.actualIncomeTotal, previous.actualIncomeTotal);
+    const goodsTrend = this.buildTrend(this.data.monthStatsRaw && this.data.monthStatsRaw.settledGoodsCount, previous.settledGoodsCount);
+    const settlementTrend = this.buildTrend(this.data.monthStatsRaw && this.data.monthStatsRaw.payableTotal, previous.payableTotal);
+    const expenseTrend = this.buildTrend(this.data.monthStatsRaw && this.data.monthStatsRaw.totalExpense, previous.totalExpense, true);
     this.setData({
       heroTitle: this.data.statMode === "all" ? "累计实际收益" : "本月实际收益",
       heroAmountRaw: source.netIncome,
@@ -1614,6 +2764,17 @@ Page({
       salesGross: fmtMoney(source.settledPriceTotal),
       actualSale: fmtMoney(source.actualIncomeTotal),
       settleIncome: fmtMoney(source.payableTotal),
+      settledGoodsCount: source.settledGoodsCount,
+      heroTrendText: heroTrend.text,
+      heroTrendClass: heroTrend.cls,
+      salesTrendText: salesTrend.text,
+      salesTrendClass: salesTrend.cls,
+      goodsTrendText: goodsTrend.text,
+      goodsTrendClass: goodsTrend.cls,
+      settlementTrendText: settlementTrend.text,
+      settlementTrendClass: settlementTrend.cls,
+      expenseTrendText: expenseTrend.text,
+      expenseTrendClass: expenseTrend.cls,
       netIncomeRaw: source.netIncome,
       summaryNetIncomeRaw: this.data.allStatsRaw ? this.data.allStatsRaw.netIncome : source.netIncome,
       materialTotal: fmtMoney(-source.materialTotal),
@@ -1626,10 +2787,38 @@ Page({
   },
 
   toggleMonthPanel() {
-    if (this.data.statMode === "all") return;
     const willShow = !this.data.showMonthPanel;
     const selectedYear = Number((this.data.selectedMonth || "").split("-")[0]) || this.data.panelYear;
     this.setData({ showMonthPanel: willShow, panelYear: selectedYear }, () => this.rebuildMonths());
+  },
+
+  showActualIncomeHelp() {
+    wx.showModal({
+      title: "实际收益说明",
+      content: "实际收益 = 抽成收益 + 差价收益 − 费用支出",
+      showCancel: false,
+      confirmText: "知道了"
+    });
+  },
+
+  showPendingHelp() {
+    wx.showModal({
+      title: "待结算金额",
+      content: "统计当前已售出且尚未完成结算的商品。",
+      showCancel: false,
+      confirmText: "知道了"
+    });
+  },
+
+  startSettlement() {
+    if (this.data.pendingDisabled) return;
+    navigateAdminRoot("/admin/pages/users/users", { view: "settlementUsers" });
+  },
+
+  openReportEntry() {
+    // 首页口径不影响原有的月报内页。
+    this.setData({ statMode: "month" });
+    this.openMonthReport();
   },
 
   async chooseMonth(e) {
@@ -1680,7 +2869,10 @@ Page({
       wx.showToast({ title: "删除成功", icon: "success" });
       this.setData({ showDeleteDialog: false, pendingDeleteType: "", pendingDeleteId: "" });
       await this.loadAllStatsData();
-      this.setData({ view: expenseConfig.listView });
+      this.setData({ view: "expense" }, () => {
+        this.rebuildExpenseOverview();
+        this.resetPageScroll();
+      });
     } catch (error) {
       await addOperationLog({
         title: "删除支出",
@@ -1701,6 +2893,8 @@ Page({
       ? (this.data.materialItems || [])
       : type === "techService"
         ? (this.data.techServiceItems || [])
+        : type === "other"
+          ? (this.data.otherItems || [])
         : (this.data.logisticsItems || []);
     const item = sourceList.find((row) => row.id === id);
     if (!item) return;
@@ -1709,14 +2903,16 @@ Page({
     this.setData({
       view: expenseConfig.formView,
       expenseFormMode: "edit",
+      expenseFormType: type,
       editingExpenseId: item.id,
       expenseFormAmount: String(item.amountRaw || ""),
+      expenseFormName: item.name || "",
       expenseFormDate: item.date || "",
       expenseFormNote: item.note || "",
       expenseMaterialPreset: type === "material" ? getPresetFromName(item.name) : "",
       expenseMaterialItemName: type === "material" && getPresetFromName(item.name) === "custom" ? (item.name || "") : "",
-      expenseVoucherImages: type === "material" ? (item.vouchers || []) : []
-    });
+      expenseVoucherImages: item.vouchers || []
+    }, () => this.resetPageScroll());
   },
 
   openExpenseCreateForm(e) {
@@ -1725,14 +2921,16 @@ Page({
     this.setData({
       view: expenseConfig.formView,
       expenseFormMode: "create",
+      expenseFormType: type,
       editingExpenseId: "",
       expenseFormAmount: "",
+      expenseFormName: "",
       expenseFormDate: formatDate(new Date()),
       expenseFormNote: "",
       expenseMaterialPreset: "",
       expenseMaterialItemName: "",
       expenseVoucherImages: []
-    });
+    }, () => this.resetPageScroll());
   },
 
   closeDeleteDialog() {

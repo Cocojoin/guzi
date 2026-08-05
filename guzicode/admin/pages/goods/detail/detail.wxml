@@ -38,11 +38,11 @@
             <view class="stat-label">剩余可售</view>
           </view>
           <view class="stat-item">
-            <view class="stat-value">{{product.soldCount}}</view>
+            <view class="stat-value">{{productView.soldCount}}</view>
             <view class="stat-label">已售出</view>
           </view>
           <view class="stat-item">
-            <view class="stat-value">{{product.settledCount || 0}}</view>
+            <view class="stat-value">{{productView.settledCount}}</view>
             <view class="stat-label">已结算</view>
           </view>
         </view>

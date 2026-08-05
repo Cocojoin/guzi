@@ -55,7 +55,12 @@ async function getUserByOpenId(openid) {
     return null;
   }
   const res = await db.collection(USERS_COLLECTION).where({ openid }).limit(1).get();
-  return (res.data || [])[0] || null;
+  const currentUser = (res.data || [])[0] || null;
+  if (currentUser) {
+    return currentUser;
+  }
+  const legacyRes = await db.collection(USERS_COLLECTION).where({ _openid: openid }).limit(1).get();
+  return (legacyRes.data || [])[0] || null;
 }
 
 async function getUserById(userId) {

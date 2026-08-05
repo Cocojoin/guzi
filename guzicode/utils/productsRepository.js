@@ -4,6 +4,25 @@ const { retainIpGroupNames, normalizeIpName } = require("./ipGroupsRepository");
 const dataAccessService = require("./dataAccessService");
 
 const FULL_LIST_CACHE_TTL = 60 * 1000;
+const PRODUCT_LIST_FIELDS = {
+  _id: true,
+  id: true,
+  ownerUserId: true,
+  owner: true,
+  role: true,
+  series: true,
+  ip: true,
+  type: true,
+  customType: true,
+  price: true,
+  quality: true,
+  status: true,
+  totalQuantity: true,
+  soldCount: true,
+  settledCount: true,
+  createdAt: true,
+  updatedAt: true
+};
 
 let fullListCache = null;
 let fullListCacheAt = 0;
@@ -67,6 +86,29 @@ function removeCachedProductsByDocIds(docIds) {
   fullListCacheAt = Date.now();
 }
 
+async function getProductListProducts() {
+  // 列表必须经云函数在服务端做字段投影和分页。
+  // 禁止客户端 where({}) 扫描整个 products 集合，否则大表会在 SDK 层超时。
+  return dataAccessService.fetchAll(PRODUCTS_COLLECTION, {
+    orderByField: "",
+    orderByDirection: "desc",
+    fields: PRODUCT_LIST_FIELDS,
+    forceRefresh: true
+  });
+}
+
+async function getProductCoverByDocId(docId) {
+  const normalizedDocId = String(docId || "").trim();
+  if (!normalizedDocId) return "";
+  const items = await dataAccessService.fetchAll(PRODUCTS_COLLECTION, {
+    where: { _id: normalizedDocId },
+    limit: 1,
+    fields: { _id: true, images: true }
+  });
+  const images = items[0] && items[0].images;
+  return Array.isArray(images) ? String(images[0] || "") : String(images || "");
+}
+
 async function getAllProducts(options = {}) {
   const normalizedOptions = {
     where: options.where || null,
@@ -93,7 +135,15 @@ async function getAllProducts(options = {}) {
   }
 
   try {
-    const items = await request;
+    let items = await request;
+    // 兼容旧商品记录缺少 updatedAt 的环境：云数据库对缺少排序字段的
+    // 文档可能不返回。有序查询为空时再做一次无序兼容查询，由页面统一排序。
+    if (!items.length && normalizedOptions.orderByField) {
+      items = await dataAccessService.fetchAll(PRODUCTS_COLLECTION, {
+        ...normalizedOptions,
+        orderByField: ""
+      });
+    }
     if (useCache) {
       setCachedFullList(items);
     }
@@ -133,10 +183,11 @@ async function getProductsByIds(ids, options = {}) {
     }
   }
 
-  const items = await getAllProducts({
-    orderByField: "updatedAt",
-    orderByDirection: "desc",
-    forceRefresh: options.forceRefresh === true
+  // 按业务 ID 查询已选商品，避免批量操作页为少量商品扫描并传输整个集合。
+  const items = await dataAccessService.fetchAll(PRODUCTS_COLLECTION, {
+    where: { id: list },
+    orderByField: "",
+    orderByDirection: "desc"
   });
   const itemMap = new Map();
   items.forEach((item) => {
@@ -149,6 +200,16 @@ async function getProductsByIds(ids, options = {}) {
       itemMap.set(docId, item);
     }
   });
+  const missingIds = list.filter((id) => !itemMap.has(id));
+  if (missingIds.length) {
+    const docs = await Promise.all(missingIds.map((docId) => dataAccessService.getDocById(PRODUCTS_COLLECTION, docId).catch(() => null)));
+    docs.filter(Boolean).forEach((item) => {
+      const businessId = String(item.id || "").trim();
+      const docId = String(item._id || "").trim();
+      if (businessId) itemMap.set(businessId, item);
+      if (docId) itemMap.set(docId, item);
+    });
+  }
   return list.map((id) => itemMap.get(id)).filter(Boolean);
 }
 
@@ -162,23 +223,44 @@ async function getProductById(id, options = {}) {
   if (cacheEnabled) {
     const cached = getCachedFullList();
     if (cached) {
-      return cached.find((item) => {
+      const matched = cached.find((item) => {
         const businessId = String(item.id || "").trim();
         const docId = String(item._id || "").trim();
         return businessId === normalizedId || docId === normalizedId;
       }) || null;
+      if (matched) return matched;
     }
   }
+
+  const documentItem = await dataAccessService.getDocById(PRODUCTS_COLLECTION, normalizedId).catch(() => null);
+  if (documentItem) return documentItem;
 
   const list = await getProductsByIds([normalizedId], options);
   return list[0] || null;
 }
 
 function getRemainingCount(product) {
-  return Math.max(
-    0,
-    Number(product.totalQuantity || 0) - Number(product.soldCount || 0)
+  const totalQuantity = Math.max(0, Number(product.totalQuantity || 0));
+  const settledCount = Math.min(totalQuantity, Math.max(0, Number(product.settledCount || 0)));
+  const soldCount = Math.min(
+    Math.max(0, totalQuantity - settledCount),
+    Math.max(0, Number(product.soldCount || 0))
   );
+  return Math.max(0, totalQuantity - soldCount - settledCount);
+}
+
+function resolveInventoryStatus(product, preferredStatus) {
+  const totalQuantity = Math.max(0, Number(product.totalQuantity || 0));
+  const settledCount = Math.min(totalQuantity, Math.max(0, Number(product.settledCount || 0)));
+  const soldCount = Math.min(
+    Math.max(0, totalQuantity - settledCount),
+    Math.max(0, Number(product.soldCount || 0))
+  );
+  const remainingCount = Math.max(0, totalQuantity - soldCount - settledCount);
+  if (remainingCount <= 0 && totalQuantity > 0) {
+    return soldCount > 0 ? "sold" : (settledCount > 0 ? "settled" : preferredStatus);
+  }
+  return preferredStatus === "down" ? "down" : "up";
 }
 
 async function createProduct(payload) {
@@ -250,31 +332,27 @@ async function recordProductSale(id, quantity, rateFraction, overrides = {}) {
   }
 
   return updateProduct(id, (current) => {
-    const soldCount = Number(current.soldCount || 0) + qty;
+    const sellQty = Math.min(qty, getRemainingCount(current));
+    if (!sellQty) return current;
+    const soldCount = Number(current.soldCount || 0) + sellQty;
     const totalQuantity = Number(current.totalQuantity || 0);
-    const remainingCount = Math.max(0, totalQuantity - soldCount);
     const saleAmount = Math.max(
       0,
       Number(
         overrides && overrides.saleAmount != null
           ? overrides.saleAmount
-          : Number(current.price || 0) * qty
+          : Number(current.price || 0) * sellQty
       )
     );
 
-    let nextStatus = current.status;
-    if (remainingCount <= 0 && totalQuantity > 0) {
-      nextStatus = "sold";
-    } else if (["sold", "settled"].includes(nextStatus) && remainingCount > 0) {
-      nextStatus = "up";
-    }
+    const nextStatus = resolveInventoryStatus({ ...current, soldCount }, current.status);
 
     return {
         ...current,
         ...overrides,
         soldCount,
         status: nextStatus,
-        soldBatches: appendSoldBatch(current, qty, rateFraction, new Date(), saleAmount)
+        soldBatches: appendSoldBatch(current, sellQty, rateFraction, new Date(), saleAmount)
       };
     });
 }
@@ -285,6 +363,7 @@ async function bulkRecordProductSales(sales, resolveRateFraction) {
       id: String(item && item.id || "").trim(),
       qty: Math.max(0, Number(item && item.qty || 0)),
       price: Number(item && item.price || 0),
+      buyerRemark: String(item && item.buyerRemark || "").trim().slice(0, 100),
       saleAmount: item && item.saleAmount != null && item.saleAmount !== ""
         ? Math.max(0, Number(item.saleAmount || 0))
         : null
@@ -308,7 +387,9 @@ async function bulkRecordProductSales(sales, resolveRateFraction) {
 
     const remaining = Math.max(
       0,
-      Number(product.totalQuantity || 0) - Number(product.soldCount || 0)
+      Number(product.totalQuantity || 0)
+        - Number(product.soldCount || 0)
+        - Number(product.settledCount || 0)
     );
     const qty = Math.max(0, Math.min(sale.qty, remaining));
     if (!qty) {
@@ -320,24 +401,23 @@ async function bulkRecordProductSales(sales, resolveRateFraction) {
       : 0;
     const next = buildUpdatedProduct(product, (current) => {
       const soldCount = Number(current.soldCount || 0) + qty;
-      const totalQuantity = Number(current.totalQuantity || 0);
-      const remainingCount = Math.max(0, totalQuantity - soldCount);
       const fallbackSaleAmount = (Number.isFinite(sale.price) && sale.price > 0 ? sale.price : Number(current.price || 0)) * qty;
       const saleAmount = Math.max(0, Number(sale.saleAmount != null ? sale.saleAmount : fallbackSaleAmount));
-      let nextStatus = current.status;
+      const nextStatus = resolveInventoryStatus({ ...current, soldCount }, current.status);
 
-      if (remainingCount <= 0 && totalQuantity > 0) {
-        nextStatus = "sold";
-      } else if (["sold", "settled"].includes(nextStatus) && remainingCount > 0) {
-        nextStatus = "up";
+      const soldBatches = appendSoldBatch(current, qty, rateFraction, new Date(), saleAmount);
+      if (soldBatches.length && sale.buyerRemark) {
+        soldBatches[soldBatches.length - 1] = {
+          ...soldBatches[soldBatches.length - 1],
+          buyerRemark: sale.buyerRemark
+        };
       }
-
       return {
         ...current,
         price: Number.isFinite(sale.price) && sale.price > 0 ? sale.price : current.price,
         soldCount,
         status: nextStatus,
-        soldBatches: appendSoldBatch(current, qty, rateFraction, new Date(), saleAmount)
+        soldBatches
       };
     });
 
@@ -370,26 +450,19 @@ async function applySettlementToProduct(id, quantity, fallbackRateFraction) {
   }
 
   return updateProduct(id, (current) => {
-    const totalQuantity = Number(current.totalQuantity || 0);
+    const totalQuantity = Math.max(0, Number(current.totalQuantity || 0));
     const soldCount = Number(current.soldCount || 0);
-    const nextSold = Math.max(0, soldCount - qty);
-    const nextSettled = Number(current.settledCount || 0) + qty;
-    const remainingCount = Math.max(0, totalQuantity - nextSold);
-
-    let nextStatus = current.status;
-    if (nextSettled > 0 && nextSold <= 0) {
-      nextStatus = "settled";
-    } else if (remainingCount <= 0 && totalQuantity > 0) {
-      nextStatus = nextSold > 0 ? "sold" : "settled";
-    } else if (["sold", "settled"].includes(nextStatus) && remainingCount > 0) {
-      nextStatus = "up";
-    }
+    const settledCount = Math.min(totalQuantity, Math.max(0, Number(current.settledCount || 0)));
+    const settleQty = Math.min(qty, Math.max(0, soldCount), Math.max(0, totalQuantity - settledCount));
+    const nextSold = Math.max(0, soldCount - settleQty);
+    const nextSettled = settledCount + settleQty;
+    const nextStatus = resolveInventoryStatus({ ...current, soldCount: nextSold, settledCount: nextSettled }, current.status);
 
     return {
       ...current,
       soldCount: nextSold,
       settledCount: nextSettled,
-      soldBatches: settleSoldBatches(current, qty, fallbackRateFraction),
+      soldBatches: settleSoldBatches(current, settleQty, fallbackRateFraction),
       status: nextStatus
     };
   });
@@ -412,7 +485,7 @@ async function repairSettlementToProduct(id, quantity, batchIndex, fallbackRateF
   const unsettledQty = currentBatch
     ? Math.max(0, Number(currentBatch.qty || 0) - Number(currentBatch.settledQty || 0))
     : 0;
-  const pendingQty = Math.max(0, Number(current.soldCount || 0) - Number(current.settledCount || 0));
+  const pendingQty = Math.max(0, Number(current.soldCount || 0));
   const settleQty = Math.min(qty, unsettledQty, pendingQty);
 
   if (!settleQty) {
@@ -420,26 +493,19 @@ async function repairSettlementToProduct(id, quantity, batchIndex, fallbackRateF
   }
 
   const product = await updateProduct(id, (latest) => {
-    const totalQuantity = Number(latest.totalQuantity || 0);
+    const totalQuantity = Math.max(0, Number(latest.totalQuantity || 0));
     const soldCount = Number(latest.soldCount || 0);
-    const nextSold = Math.max(0, soldCount - settleQty);
-    const nextSettled = Number(latest.settledCount || 0) + settleQty;
-    const remainingCount = Math.max(0, totalQuantity - nextSold);
-
-    let nextStatus = latest.status;
-    if (nextSettled > 0 && nextSold <= 0) {
-      nextStatus = "settled";
-    } else if (remainingCount <= 0 && totalQuantity > 0) {
-      nextStatus = nextSold > 0 ? "sold" : "settled";
-    } else if (["sold", "settled"].includes(nextStatus) && remainingCount > 0) {
-      nextStatus = "up";
-    }
+    const settledCount = Math.min(totalQuantity, Math.max(0, Number(latest.settledCount || 0)));
+    const effectiveSettleQty = Math.min(settleQty, Math.max(0, totalQuantity - settledCount));
+    const nextSold = Math.max(0, soldCount - effectiveSettleQty);
+    const nextSettled = settledCount + effectiveSettleQty;
+    const nextStatus = resolveInventoryStatus({ ...latest, soldCount: nextSold, settledCount: nextSettled }, latest.status);
 
     return {
       ...latest,
       soldCount: nextSold,
       settledCount: nextSettled,
-      soldBatches: settleSpecificSoldBatch(latest, normalizedBatchIndex, settleQty, fallbackRateFraction),
+      soldBatches: settleSpecificSoldBatch(latest, normalizedBatchIndex, effectiveSettleQty, fallbackRateFraction),
       status: nextStatus
     };
   });
@@ -548,12 +614,57 @@ async function restoreSoldProduct(id) {
       }
       break;
     }
-    return {
+    const nextProduct = {
       ...product,
       soldCount,
-      soldBatches,
-      status: "up"
+      soldBatches
     };
+    return { ...nextProduct, status: resolveInventoryStatus(nextProduct, product.status) };
+  });
+}
+
+async function restorePendingSaleBatch(id, batchIndex, quantity, effectiveSettledQuantity = 0) {
+  const normalizedBatchIndex = Number(batchIndex);
+  const requestedQty = Math.max(0, Number(quantity || 0));
+  if (!Number.isInteger(normalizedBatchIndex) || normalizedBatchIndex < 0 || !requestedQty) {
+    return getProductById(id, { forceRefresh: true });
+  }
+
+  return updateProduct(id, (product) => {
+    const soldBatches = Array.isArray(product.soldBatches) ? [...product.soldBatches] : [];
+    const batch = soldBatches[normalizedBatchIndex];
+    if (!batch) throw new Error("对应的售出批次已不存在，请刷新页面后重试");
+
+    const batchQty = Math.max(0, Number(batch.qty || 0));
+    const settledQty = Math.min(batchQty, Math.max(
+      0,
+      Number(batch.settledQty || 0),
+      Number(effectiveSettledQuantity || 0)
+    ));
+    const unsettledQty = Math.max(0, batchQty - settledQty);
+    const restoreQty = Math.min(requestedQty, unsettledQty);
+    if (!restoreQty) throw new Error("该批次已结算或已撤销，不能重复删除");
+
+    const nextBatchQty = batchQty - restoreQty;
+    if (nextBatchQty <= 0) {
+      soldBatches.splice(normalizedBatchIndex, 1);
+    } else {
+      const unitSaleAmount = batchQty > 0 ? Math.max(0, Number(batch.saleAmount || 0)) / batchQty : 0;
+      soldBatches[normalizedBatchIndex] = {
+        ...batch,
+        qty: nextBatchQty,
+        settledQty: Math.min(settledQty, nextBatchQty),
+        saleAmount: Math.max(0, Number(batch.saleAmount || 0) - unitSaleAmount * restoreQty)
+      };
+    }
+
+    const soldCount = Math.max(0, Number(product.soldCount || 0) - restoreQty);
+    const nextProduct = {
+      ...product,
+      soldCount,
+      soldBatches
+    };
+    return { ...nextProduct, status: resolveInventoryStatus(nextProduct, product.status) };
   });
 }
 
@@ -577,12 +688,15 @@ module.exports = {
   createProduct,
   deleteProducts,
   getAllProducts,
+  getProductListProducts,
+  getProductCoverByDocId,
   getProductById,
   getProductsByIds,
   getRemainingCount,
   invalidateFullListCache,
   repairSettlementToProduct,
   recordProductSale,
+  restorePendingSaleBatch,
   restoreSoldProduct,
   updateProduct
 };

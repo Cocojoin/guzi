@@ -5,8 +5,8 @@
       <view class="card-label">商品照片 <text class="required">*</text></view>
       <view class="photo-grid">
         <block wx:for="{{form.images}}" wx:key="index">
-          <view class="photo-item" data-index="{{index}}">
-            <image class="photo-img" src="{{item}}" mode="aspectFill" bindtap="previewImage" bindlongpress="onPhotoLongPress" data-index="{{index}}" />
+          <view class="photo-item photo-item--image {{draggingPhotoIndex === index ? 'photo-item--dragging' : ''}}" data-index="{{index}}" bindlongpress="onPhotoLongPress" catchtouchmove="onPhotoTouchMove" bindtouchend="onPhotoTouchEnd" bindtouchcancel="onPhotoTouchEnd">
+            <image class="photo-img" src="{{item}}" mode="aspectFill" bindtap="previewImage" data-index="{{index}}" />
             <view wx:if="{{index === 0}}" class="photo-cover-tag">封面</view>
             <view class="photo-delete-btn" data-index="{{index}}" catchtap="deletePhoto"></view>
           </view>
@@ -15,7 +15,7 @@
           <view class="photo-add-icon"></view>
         </view>
       </view>
-      <view class="photo-hint">{{form.images.length}} / 9 · 单张 ≤ 5M</view>
+      <view class="photo-hint">{{form.images.length}} / 9 · 单张 ≤ 5M · 长按拖动排序</view>
     </view>
 
     <!-- 商品信息 -->

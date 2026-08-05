@@ -7,6 +7,7 @@ const SETTLEMENT_RECORDS_COLLECTION = "settlement_records";
 const MATERIAL_EXPENSES_COLLECTION = "material_expenses";
 const LOGISTICS_EXPENSES_COLLECTION = "logistics_expenses";
 const TECH_SERVICE_EXPENSES_COLLECTION = "tech_service_expenses";
+const OTHER_EXPENSES_COLLECTION = "other_expenses";
 const OPERATION_LOGS_COLLECTION = "admin_operation_logs";
 
 const STORAGE_KEYS = {
@@ -457,7 +458,7 @@ function computeSettlementRecordMetrics(record) {
   });
 }
 
-function buildStatsRows(settlementRecords, materialExpenses, logisticsExpenses, techServiceExpenses) {
+function buildStatsRows(settlementRecords, materialExpenses, logisticsExpenses, techServiceExpenses, otherExpenses = []) {
   const settlementTotals = settlementRecords.reduce((sum, item) => {
     const metrics = computeSettlementRecordMetrics(item);
     return {
@@ -479,8 +480,9 @@ function buildStatsRows(settlementRecords, materialExpenses, logisticsExpenses, 
   const material = materialExpenses.reduce((sum, item) => sum + toNumber(item.amount), 0);
   const logistics = logisticsExpenses.reduce((sum, item) => sum + toNumber(item.amount), 0);
   const techService = techServiceExpenses.reduce((sum, item) => sum + toNumber(item.amount), 0);
+  const other = otherExpenses.reduce((sum, item) => sum + toNumber(item.amount), 0);
   const spread = actualIncome - gross;
-  const totalExpense = material + logistics + techService;
+  const totalExpense = material + logistics + techService + other;
   const net = commission + spread - totalExpense;
 
   return [
@@ -494,6 +496,7 @@ function buildStatsRows(settlementRecords, materialExpenses, logisticsExpenses, 
     ["材料支出", material.toFixed(2)],
     ["物流支出", logistics.toFixed(2)],
     ["技术服务支出", techService.toFixed(2)],
+    ["其他支出", other.toFixed(2)],
     ["总支出", totalExpense.toFixed(2)],
     ["净收入", net.toFixed(2)]
   ];
@@ -537,11 +540,11 @@ function buildStatsDetailRows(settlementRecords) {
   ];
 }
 
-function buildStatsExpenseRows(materialExpenses, logisticsExpenses, techServiceExpenses) {
+function buildStatsExpenseRows(materialExpenses, logisticsExpenses, techServiceExpenses, otherExpenses = []) {
   const expenseRows = []
     .concat((materialExpenses || []).map((item) => ({
       type: "材料支出",
-      name: item.itemName || item.item || "材料支出",
+      name: item.name || item.itemName || item.item || "材料支出",
       amount: toNumber(item.amount),
       note: item.note || item.remark || "",
       date: item.date || item.createdAt || "",
@@ -549,7 +552,7 @@ function buildStatsExpenseRows(materialExpenses, logisticsExpenses, techServiceE
     })))
     .concat((logisticsExpenses || []).map((item) => ({
       type: "物流支出",
-      name: "物流支出",
+      name: item.name || "物流支出",
       amount: toNumber(item.amount),
       note: item.note || item.remark || "",
       date: item.date || item.createdAt || "",
@@ -557,7 +560,15 @@ function buildStatsExpenseRows(materialExpenses, logisticsExpenses, techServiceE
     })))
     .concat((techServiceExpenses || []).map((item) => ({
       type: "技术服务支出",
-      name: item.itemName || item.item || "技术服务支出",
+      name: item.name || item.itemName || item.item || "技术服务支出",
+      amount: toNumber(item.amount),
+      note: item.note || item.remark || "",
+      date: item.date || item.createdAt || "",
+      operator: item.operator || item.operatorName || ""
+    })))
+    .concat((otherExpenses || []).map((item) => ({
+      type: "其他支出",
+      name: item.name || item.itemName || "其他支出",
       amount: toNumber(item.amount),
       note: item.note || item.remark || "",
       date: item.date || item.createdAt || "",
@@ -625,7 +636,7 @@ function resolveRangeDates(rangeType, customRange) {
 async function createExportFile(options = {}) {
   const range = resolveRangeDates(options.rangeType, options.customRange);
   const selectedKeys = Array.isArray(options.selectedKeys) ? options.selectedKeys : [];
-  const [users, products, settlementRecords, materialExpenses, logisticsExpenses, techServiceExpenses, operationLogs] = await Promise.all([
+  const [users, products, settlementRecords, materialExpenses, logisticsExpenses, techServiceExpenses, otherExpenses, operationLogs] = await Promise.all([
     usersRepository.listUsers({
       includePassword: selectedKeys.includes("users")
     }),
@@ -634,6 +645,7 @@ async function createExportFile(options = {}) {
     fetchAllSafe(MATERIAL_EXPENSES_COLLECTION),
     fetchAllSafe(LOGISTICS_EXPENSES_COLLECTION),
     fetchAllSafe(TECH_SERVICE_EXPENSES_COLLECTION),
+    fetchAllSafe(OTHER_EXPENSES_COLLECTION),
     listOperationLogs()
   ]);
 
@@ -643,6 +655,7 @@ async function createExportFile(options = {}) {
   const filteredMaterial = materialExpenses.filter((item) => isWithinRange(item, range));
   const filteredLogistics = logisticsExpenses.filter((item) => isWithinRange(item, range));
   const filteredTechService = techServiceExpenses.filter((item) => isWithinRange(item, range));
+  const filteredOther = otherExpenses.filter((item) => isWithinRange(item, range));
   const filteredLogs = operationLogs.filter((item) => isWithinRange(item, range));
 
   const sheets = [];
@@ -685,8 +698,8 @@ async function createExportFile(options = {}) {
 
   if (selectedKeys.includes("stats")) {
     sheets.push(createSheetXml("统计明细数据", buildStatsDetailRows(filteredSettlements)));
-    sheets.push(createSheetXml("统计汇总数据", buildStatsRows(filteredSettlements, filteredMaterial, filteredLogistics, filteredTechService)));
-    sheets.push(createSheetXml("统计支出数据", buildStatsExpenseRows(filteredMaterial, filteredLogistics, filteredTechService)));
+    sheets.push(createSheetXml("统计汇总数据", buildStatsRows(filteredSettlements, filteredMaterial, filteredLogistics, filteredTechService, filteredOther)));
+    sheets.push(createSheetXml("统计支出数据", buildStatsExpenseRows(filteredMaterial, filteredLogistics, filteredTechService, filteredOther)));
   }
 
   if (selectedKeys.includes("logs")) {

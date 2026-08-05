@@ -29,6 +29,7 @@ Page({
       images: []
     },
     errors: {},
+    draggingPhotoIndex: -1,
     activeDropdown: "",
     typeIndex: 0,
     ownerIndex: 0,
@@ -100,7 +101,7 @@ Page({
     (products || []).forEach((item) => {
       const remainingCount = Math.max(
         0,
-        Number(item.totalQuantity || 0) - Number(item.soldCount || 0)
+        Number(item.totalQuantity || 0) - Number(item.soldCount || 0) - Number(item.settledCount || 0)
       );
       if (!remainingCount) {
         return;
@@ -371,6 +372,7 @@ Page({
   },
 
   previewImage(event) {
+    if (this._suppressPhotoPreview) return;
     const { index } = event.currentTarget.dataset;
     wx.previewImage({
       current: this.data.form.images[index],
@@ -384,7 +386,7 @@ Page({
     this.setData({ "form.images": images });
   },
 
-  onPhotoLongPress(event) {
+  onPhotoActionSheet(event) {
     const { index } = event.currentTarget.dataset;
     const itemList = ["删除"];
     if (index > 0) {
@@ -405,6 +407,41 @@ Page({
         }
       }
     });
+  },
+
+  onPhotoLongPress(event) {
+    this.startPhotoDrag(event);
+  },
+
+  startPhotoDrag(event) {
+    const index = Number(event.currentTarget.dataset.index);
+    if (!Number.isInteger(index)) return;
+    this._suppressPhotoPreview = true;
+    this.setData({ draggingPhotoIndex: index });
+    wx.createSelectorQuery().in(this).selectAll(".photo-item--image").boundingClientRect((rects) => {
+      this._photoDragRects = Array.isArray(rects) ? rects : [];
+    }).exec();
+    if (wx.vibrateShort) wx.vibrateShort({ type: "light" });
+  },
+
+  onPhotoTouchMove(event) {
+    const fromIndex = Number(this.data.draggingPhotoIndex);
+    const touch = event.touches && event.touches[0];
+    const rects = this._photoDragRects || [];
+    if (fromIndex < 0 || !touch || !rects.length) return;
+    const targetIndex = rects.findIndex((rect) => touch.clientX >= rect.left && touch.clientX <= rect.right && touch.clientY >= rect.top && touch.clientY <= rect.bottom);
+    if (targetIndex < 0 || targetIndex === fromIndex || targetIndex >= this.data.form.images.length) return;
+    const images = this.data.form.images.slice();
+    const [moved] = images.splice(fromIndex, 1);
+    images.splice(targetIndex, 0, moved);
+    this.setData({ "form.images": images, draggingPhotoIndex: targetIndex });
+  },
+
+  onPhotoTouchEnd() {
+    if (Number(this.data.draggingPhotoIndex) < 0) return;
+    this._photoDragRects = null;
+    this.setData({ draggingPhotoIndex: -1 });
+    setTimeout(() => { this._suppressPhotoPreview = false; }, 300);
   },
 
   // ===== 提交 =====
