@@ -229,7 +229,7 @@
 
       <view wx:if="{{currentView === 'settlementDates'}}" class="settlement-date-tip"><view class="date-round-icon date-round-icon--calendar"></view><text>选择日期，查看当天结算金额与结算商品</text></view>
       <view wx:if="{{currentView === 'settlementDates'}}" class="settlement-month-picker"><picker mode="date" fields="month" value="{{selectedSettlementMonth}}" bindchange="onSettlementMonthChange"><view class="month-picker-content">{{selectedSettlementMonthText}}</view></picker></view>
-      <view wx:if="{{currentView === 'settlementDates'}}" wx:for="{{settlementDateGroups}}" wx:key="date" class="detail-card settlement-date-card" data-date="{{item.date}}" bindtap="openSettlementDate"><view class="settlement-date-head"><view class="date-round-icon date-round-icon--calendar"></view><view class="settlement-date-title"><view>{{item.date}}</view><text>{{item.weekday}}</text></view><text class="settled-label">已结算</text><text class="settlement-date-chevron">›</text></view><view class="settlement-date-stats"><view><view class="date-round-icon date-round-icon--money">¥</view><view><text>结算金额</text><view>¥{{item.amountText}}</view></view></view><view><view class="date-round-icon date-round-icon--goods">▣</view><view><text>结算商品</text><view>{{item.items}} 件</view></view></view></view></view>
+      <view wx:if="{{currentView === 'settlementDates'}}" wx:for="{{settlementDateGroups}}" wx:for-item="dateGroup" wx:key="date" class="detail-card settlement-date-card"><view class="settlement-date-head" data-date="{{dateGroup.date}}" bindtap="toggleSettlementDateRecords"><view class="date-round-icon date-round-icon--calendar"></view><view class="settlement-date-title"><view>{{dateGroup.date}}</view><text>{{dateGroup.weekday}} · {{dateGroup.recordCount}} 笔结算</text></view><text class="settled-label">已结算</text><text class="settlement-date-toggle">{{dateGroup.expanded ? '⌃' : '⌄'}}</text></view><view class="settlement-date-stats"><view><view class="date-round-icon date-round-icon--money">¥</view><view><text>结算金额</text><view>¥{{dateGroup.amountText}}</view></view></view><view><view class="date-round-icon date-round-icon--goods">▣</view><view><text>结算商品</text><view>{{dateGroup.items}} 件</view></view></view></view><view wx:if="{{dateGroup.expanded}}" class="settlement-date-records"><view wx:for="{{dateGroup.records}}" wx:for-item="record" wx:key="displayRecordId" class="settlement-date-record" data-date="{{dateGroup.date}}" data-id="{{record.displayRecordId}}" bindtap="openSettlementRecordFromDate"><view><text>结算单 {{record.displaySequence}}</text><text>{{record.transferTime || record.settlementNo || dateGroup.date}} · {{record.items}}件</text></view><view><text>¥{{record.displayGross}}</text><text>应付 ¥{{record.displayPayable}}　›</text></view></view></view></view>
 
       <view wx:if="{{currentView === 'soldGoods'}}" class="detail-card settle-user-card">
         <view class="avatar-chip"><image wx:if="{{currentUser.avatarUrl}}" src="{{currentUser.avatarUrl}}" mode="aspectFill"/><text wx:else>{{currentUser.initial}}</text></view>
@@ -387,7 +387,7 @@
         <view class="settled-record-icon">📅</view>
         <view class="list-main">
           <view class="list-title">{{item.date}}</view>
-          <view class="list-subtitle">共 {{item.items}} 件 · 抽成 ¥{{item.commission}}</view>
+          <view class="list-subtitle">{{item.transferTime || item.settlementNo}} · 共 {{item.items}} 件 · 抽成 ¥{{item.commission}}</view>
         </view>
         <view class="settled-record-side">
           <view class="price">¥ {{item.gross}}</view>
@@ -443,6 +443,9 @@
               <image class="photo-img" src="{{item}}" mode="aspectFill" bindtap="previewSettlementVoucher" data-index="{{index}}" />
             </view>
           </block>
+          <view wx:if="{{settlementVouchers.length < 3}}" class="photo-item photo-add" bindtap="chooseHistoricalSettlementVoucher">
+            <view class="photo-add-icon"></view>
+          </view>
         </view>
       </view>
 

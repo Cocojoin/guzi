@@ -56,8 +56,8 @@
 
       <view wx:else class="state-card">
         <view class="state-emoji">📋</view>
-        <view class="state-title">暂无操作记录</view>
-        <view class="state-copy">管理操作产生后会记录在这里</view>
+        <view class="state-title">{{keyword || selectedPeriod !== '全部' || selectedType !== '全部类型' || selectedOperator !== '全部人员' || selectedResult !== '全部结果' ? '没有匹配的操作记录' : '暂无操作记录'}}</view>
+        <view class="state-copy">{{keyword || selectedPeriod !== '全部' || selectedType !== '全部类型' || selectedOperator !== '全部人员' || selectedResult !== '全部结果' ? '请清空搜索词或调整筛选条件' : '管理操作产生后会记录在这里'}}</view>
       </view>
     </block>
 

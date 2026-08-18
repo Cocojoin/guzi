@@ -67,9 +67,11 @@ function startOfDay(value) {
 }
 
 function buildDraftSettlementNo(user, now = Date.now()) {
-  const datePart = formatCompactDate(now);
-  const userPart = String((user && (user.id || user._id || user.account)) || "").replace(/\W/g, "").slice(-4).padStart(4, "0");
-  return `JS${datePart}${userPart}`;
+  const date = new Date(now);
+  const datePart = formatCompactDate(date);
+  const timePart = `${pad2(date.getHours())}${pad2(date.getMinutes())}${pad2(date.getSeconds())}`;
+  const randomPart = Math.random().toString(36).slice(2, 4).toUpperCase().padEnd(2, "0");
+  return `JS${datePart}${timePart}${randomPart}`;
 }
 
 function formatDateLabel(value) {
@@ -290,6 +292,8 @@ Page({
     soldTotalSpreadClass: "money-text-positive",
     soldTotalCommission: "0.00",
     settlementItems: [],
+      settlementDraftNo: "",
+      settlementDraftCreatedAt: "",
       settlementGross: "0.00",
       settlementCommission: "0.00",
       settlementPayable: "0.00",
@@ -297,7 +301,8 @@ Page({
       settlementSpreadText: "+ ¥0.00",
       settlementSpreadClass: "money-text-positive",
       settlementVouchers: [],
-      settledRecords: [],
+    settledRecords: [],
+    settledListReturnView: "",
     settledDetail: null,
     settledDetailPayable: "0.00",
     settledDetailGross: "0.00",
@@ -527,6 +532,31 @@ Page({
 
   async fetchAll(collectionName, where = null) {
     return dataAccessService.fetchAll(collectionName, { where });
+  },
+
+  async fetchSettlementRecordsForUser(user) {
+    const userId = normalizeText(user && (user.id || user._id));
+    const account = normalizeText(user && user.account);
+    const nickname = normalizeText(user && (user.nickname || user.name));
+    const queries = [];
+    if (userId) queries.push(this.fetchAll(SETTLEMENT_RECORDS_COLLECTION, { userId }));
+    if (account) queries.push(this.fetchAll(SETTLEMENT_RECORDS_COLLECTION, { userAccount: account }));
+    if (nickname) queries.push(this.fetchAll(SETTLEMENT_RECORDS_COLLECTION, { userNickname: nickname }));
+    const groups = await Promise.all(queries);
+    const records = new Map();
+    groups.flat().forEach((record) => {
+      if (!record) return;
+      const recordUserId = normalizeText(record.userId);
+      const recordAccount = normalizeText(record.userAccount);
+      const recordNickname = normalizeText(record.userNickname);
+      const matched = (userId && recordUserId === userId)
+        || (account && recordAccount === account)
+        || (!recordUserId && !recordAccount && nickname && recordNickname === nickname);
+      if (!matched) return;
+      const key = normalizeText(record._id || record.id || record.settlementNo);
+      if (key) records.set(key, record);
+    });
+    return Array.from(records.values());
   },
 
   async loadUsersFromDb() {
@@ -938,7 +968,7 @@ Page({
     try {
       const [products, settledRecords] = await Promise.all([
         productsRepository.getAllProducts({ forceRefresh: true }),
-        this.fetchAll(SETTLEMENT_RECORDS_COLLECTION, { userId: user.id })
+        this.fetchSettlementRecordsForUser(user)
       ]);
       const pendingItems = products
         .filter((product) => productBelongsToUser(product, user) && Array.isArray(product.soldBatches) && product.soldBatches.length > 0)
@@ -975,7 +1005,20 @@ Page({
         settlementDateMap.set(date, current);
       });
       const weekdayLabels = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
-      const settlementDateGroups = Array.from(settlementDateMap.values()).sort((a, b) => new Date(b.date) - new Date(a.date)).map((item) => ({ ...item, weekday: weekdayLabels[new Date(item.date).getDay()] || "", amountText: fmt2(item.amount) }));
+      const settlementDateGroups = Array.from(settlementDateMap.values()).sort((a, b) => new Date(b.date) - new Date(a.date)).map((item) => ({
+        ...item,
+        expanded: false,
+        recordCount: item.records.length,
+        records: item.records.map((record, index) => ({
+          ...record,
+          displayRecordId: record._id || record.id,
+          displaySequence: index + 1,
+          displayGross: fmt2(record.gross),
+          displayPayable: fmt2(record.payable)
+        })),
+        weekday: weekdayLabels[new Date(item.date).getDay()] || "",
+        amountText: fmt2(item.amount)
+      }));
       this.setData({
         analysisPendingItems: pendingItems,
         analysisSettledRecords: filteredSettled,
@@ -1022,9 +1065,35 @@ Page({
     const date = event.currentTarget.dataset.date;
     const group = (this.data.settlementDateGroups || []).find((item) => item.date === date);
     if (!group || !group.records.length) return;
-    const record = group.records[0];
-    this.setData({ settledRecords: group.records, settledDetailReturnView: "settlementDates" });
-    this.openSettledDetail({ currentTarget: { dataset: { id: record._id || record.id } } });
+    this.setData({
+      settledRecords: group.records,
+      settledListReturnView: "settlementDates",
+      settledDetailReturnView: "settledList",
+      currentView: "settledList",
+      ...this.getViewCopy("settledList")
+    });
+    this.recalcSettledSummary();
+  },
+
+  toggleSettlementDateRecords(event) {
+    const date = event.currentTarget.dataset.date;
+    if (!date) return;
+    const settlementDateGroups = (this.data.settlementDateGroups || []).map((group) => (
+      group.date === date ? { ...group, expanded: !group.expanded } : group
+    ));
+    this.setData({ settlementDateGroups });
+  },
+
+  openSettlementRecordFromDate(event) {
+    const date = event.currentTarget.dataset.date;
+    const recordId = event.currentTarget.dataset.id;
+    const group = (this.data.settlementDateGroups || []).find((item) => item.date === date);
+    if (!group || !group.records.length || !recordId) return;
+    this.setData({
+      settledRecords: group.records,
+      settledDetailReturnView: "settlementDates"
+    });
+    this.openSettledDetail({ currentTarget: { dataset: { id: recordId } } });
   },
 
   onSettledDetailDateChange(event) {
@@ -1168,6 +1237,14 @@ Page({
       return;
     }
     if (this.data.currentView === "userGoods" || this.data.currentView === "soldGoods" || this.data.currentView === "settledList") {
+      if (this.data.currentView === "settledList" && this.data.settledListReturnView === "settlementDates") {
+        this.setData({
+          currentView: "settlementDates",
+          settledListReturnView: "",
+          ...this.getViewCopy("settlementDates")
+        });
+        return;
+      }
       if (this.data.currentView === "soldGoods" && this.data.settlementEntryFromStats) {
         this.setData({ currentView: "settlementUsers", currentUser: null, ...this.getViewCopy("settlementUsers") });
         await this.loadPendingSettlementUsers();
@@ -1844,6 +1921,7 @@ Page({
     const settlementGross = selectedItems.reduce((sum, item) => sum + item.price * item.soldQty, 0);
     const settlementCommission = selectedItems.reduce((sum, item) => sum + item.price * item.soldQty * item.rateFraction, 0);
     const settlementActualIncome = selectedItems.reduce((sum, item) => sum + Number(item.saleAmount != null ? item.saleAmount : item.price * item.soldQty), 0);
+    const draftCreatedAt = new Date();
     this.setData({
       settlementItems: selectedItems.map((item) => ({
         ...item,
@@ -1862,6 +1940,8 @@ Page({
       settlementSpreadText: `${settlementActualIncome - settlementGross < 0 ? "−" : "+"} ¥${fmt2(Math.abs(settlementActualIncome - settlementGross))}`,
       settlementSpreadClass: settlementActualIncome - settlementGross < 0 ? "money-text-negative" : "money-text-positive",
       settlementVouchers: [],
+      settlementDraftNo: buildDraftSettlementNo(this.data.currentUser, draftCreatedAt),
+      settlementDraftCreatedAt: draftCreatedAt.toISOString(),
       currentView: "settlement",
       ...this.getViewCopy("settlement")
     });
@@ -1956,7 +2036,7 @@ Page({
 
   buildSettlementPosterMeta() {
     const user = this.data.currentUser || {};
-    const now = Date.now();
+    const now = this.data.settlementDraftCreatedAt || Date.now();
     const settlementItems = Array.isArray(this.data.settlementItems) ? this.data.settlementItems : [];
     const rateSet = Array.from(new Set(
       settlementItems
@@ -1969,7 +2049,7 @@ Page({
       platformName: "谷圈星社",
       englishTitle: "CONSIGNMENT SETTLEMENT",
       chineseTitle: "寄售结算单",
-      orderNo: buildDraftSettlementNo(user, now),
+      orderNo: this.data.settlementDraftNo || buildDraftSettlementNo(user, now),
       userName: user.nickname || user.name || "寄售用户",
       userIdText: `UID ${user.id || user._id || user.account || "-"}`,
       dateText: formatDateLabel(now),
@@ -2565,6 +2645,66 @@ Page({
     }
   },
 
+  chooseHistoricalSettlementVoucher() {
+    const record = this.data.settledDetail;
+    if (!record || !record._id) {
+      wx.showToast({ title: "未找到结算记录", icon: "none" });
+      return;
+    }
+    const existingCloudVouchers = Array.isArray(record.vouchers) ? record.vouchers.filter(Boolean) : [];
+    const remaining = Math.max(0, 3 - existingCloudVouchers.length);
+    if (!remaining) {
+      wx.showToast({ title: "最多上传 3 张凭证", icon: "none" });
+      return;
+    }
+    wx.chooseMedia({
+      count: remaining,
+      mediaType: ["image"],
+      sizeType: ["compressed"],
+      sourceType: ["album", "camera"],
+      success: async (res) => {
+        const localPaths = (res.tempFiles || [])
+          .filter((file) => !file.size || file.size <= 5 * 1024 * 1024)
+          .map((file) => file.tempFilePath)
+          .filter(Boolean);
+        if (!localPaths.length) {
+          wx.showToast({ title: "请选择不超过 5M 的图片", icon: "none" });
+          return;
+        }
+        wx.showLoading({ title: "上传凭证中", mask: true });
+        try {
+          const cloudPaths = await ensureCloudImages(localPaths, "settlement-vouchers");
+          const vouchers = existingCloudVouchers.concat(cloudPaths).slice(0, 3);
+          await dataAccessService.updateDocById(SETTLEMENT_RECORDS_COLLECTION, record._id, {
+            vouchers,
+            updatedAt: new Date()
+          });
+          const settledDetail = { ...record, vouchers };
+          const settledRecords = (this.data.settledRecords || []).map((item) => (
+            item._id === record._id ? settledDetail : item
+          ));
+          this.setData({
+            settledDetail,
+            settledRecords,
+            settlementVouchers: this.data.settlementVouchers.concat(localPaths).slice(0, 3)
+          });
+          await addOperationLog({
+            title: "补传结算凭证",
+            target: record.settlementNo || record._id,
+            type: "结算",
+            note: `新增 ${cloudPaths.length} 张凭证`
+          });
+          wx.showToast({ title: "凭证已保存", icon: "success" });
+        } catch (error) {
+          console.error("chooseHistoricalSettlementVoucher failed:", error);
+          wx.showToast({ title: "凭证上传失败", icon: "none" });
+        } finally {
+          wx.hideLoading();
+        }
+      }
+    });
+  },
+
   deleteSettlementVoucher(event) {
     const { index } = event.currentTarget.dataset;
     const vouchers = this.data.settlementVouchers.filter((_, i) => i !== index);
@@ -2603,9 +2743,8 @@ Page({
       }
 
       const now = new Date();
-      const settlementDateKey = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}`;
       const record = {
-        settlementNo: `JS${settlementDateKey}${String(now.getHours()).padStart(2, "0")}${String(now.getMinutes()).padStart(2, "0")}${String(now.getSeconds()).padStart(2, "0")}`,
+        settlementNo: this.data.settlementDraftNo || buildDraftSettlementNo(user, now),
         userId: user.id,
         userNickname: user.nickname,
         userAccount: user.account,
@@ -2652,6 +2791,8 @@ Page({
       await this.loadSettledRecordsForCurrentUser();
       this.setData({
         settlementItems: [],
+        settlementDraftNo: "",
+        settlementDraftCreatedAt: "",
         settlementGross: "0.00",
         settlementCommission: "0.00",
         settlementPayable: "0.00",
@@ -2684,7 +2825,7 @@ Page({
     if (!user) return;
     try {
       this.clearPageError();
-      const settledRecords = await this.fetchAll(SETTLEMENT_RECORDS_COLLECTION, { userId: user.id });
+      const settledRecords = await this.fetchSettlementRecordsForUser(user);
       this.applySettledRecordsToView(settledRecords);
 
       this.reconcileSettlementRecordsForCurrentUser()
@@ -2693,7 +2834,7 @@ Page({
             return;
           }
           if (result && (result.removedDuplicateCount > 0 || result.repairedCount > 0)) {
-            const latestRecords = await this.fetchAll(SETTLEMENT_RECORDS_COLLECTION, { userId: user.id });
+            const latestRecords = await this.fetchSettlementRecordsForUser(user);
             if (!this.data._pageAlive || this.data.currentView !== "settledList") {
               return;
             }
@@ -2740,7 +2881,7 @@ Page({
     }
 
     this._settlementReconcilePending[userId] = (async () => {
-      const settledRecords = await this.fetchAll(SETTLEMENT_RECORDS_COLLECTION, { userId });
+      const settledRecords = await this.fetchSettlementRecordsForUser(user);
       const { records: dedupedRecords, removedCount: removedDuplicateCount } = await this.removeDuplicateSettlementRecordsForUser(user, settledRecords);
       let repairedCount = 0;
 
@@ -2794,53 +2935,9 @@ Page({
 
   async removeDuplicateSettlementRecordsForUser(user, settledRecords) {
     const records = Array.isArray(settledRecords) ? [...settledRecords] : [];
-    if (!user || !user.id || records.length < 2) {
-      return {
-        records,
-        removedCount: 0
-      };
-    }
-
-    const sortedRecords = records.sort((a, b) => {
-      const aTime = new Date(a && (a.createdAt || a.updatedAt || a.date) || 0).getTime() || 0;
-      const bTime = new Date(b && (b.createdAt || b.updatedAt || b.date) || 0).getTime() || 0;
-      return aTime - bTime;
-    });
-
-    const keepMap = new Map();
-    const duplicates = [];
-
-    sortedRecords.forEach((record) => {
-      const fingerprint = buildSettlementRecordFingerprint(record);
-      if (!keepMap.has(fingerprint)) {
-        keepMap.set(fingerprint, record);
-        return;
-      }
-      duplicates.push(record);
-    });
-
-    const removable = duplicates.filter((record) => record && record._id);
-    if (!removable.length) {
-      return {
-        records: Array.from(keepMap.values()),
-        removedCount: 0
-      };
-    }
-
-    await Promise.all(
-      removable.map((record) => dataAccessService.removeDocById(SETTLEMENT_RECORDS_COLLECTION, record._id))
-    );
-
-    await addOperationLog({
-      title: "清理重复结算记录",
-      target: user.account || user.id,
-      type: "结算",
-      note: `自动删除 ${removable.length} 条重复结算记录`
-    });
-
     return {
-      records: Array.from(keepMap.values()),
-      removedCount: removable.length
+      records,
+      removedCount: 0
     };
   },
 

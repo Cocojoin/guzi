@@ -138,6 +138,21 @@
   color: #3f9f91;
 }
 
+.setting-icon--amber {
+  background: linear-gradient(180deg, rgba(255, 239, 196, 0.96), rgba(255, 219, 151, 0.96));
+  color: #c57a1b;
+}
+
+.setting-icon--red {
+  background: linear-gradient(180deg, rgba(255, 221, 228, 0.96), rgba(255, 193, 205, 0.96));
+  color: #d94a67;
+}
+
+.setting-icon--green {
+  background: linear-gradient(180deg, rgba(215, 245, 225, 0.96), rgba(182, 229, 199, 0.96));
+  color: #2b9a57;
+}
+
 .setting-main {
   flex: 1;
   min-width: 0;

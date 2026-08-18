@@ -2227,6 +2227,15 @@ page { background: #fafbff; }
 .settlement-date-stats>view>view:last-child>view{margin-top:8rpx;color:#172141;font-size:29rpx;font-weight:750}
 .settlement-date-stats .date-round-icon--money{margin-top:0;background:#fff0e7;color:#ff6f19;font-size:26rpx;font-weight:750}
 .settlement-date-stats .date-round-icon--goods{margin-top:0;background:#f1eaff;color:#7541f1;font-size:25rpx;font-weight:750}
+.settlement-date-records{margin-top:26rpx;border-top:2rpx solid #edf1f7}
+.settlement-date-record{display:flex;align-items:center;justify-content:space-between;min-height:92rpx;padding:18rpx 4rpx;border-bottom:2rpx solid #edf1f7;box-sizing:border-box}
+.settlement-date-record:last-child{border-bottom:0}
+.settlement-date-record>view{display:flex;flex-direction:column;gap:8rpx}
+.settlement-date-record>view:last-child{align-items:flex-end}
+.settlement-date-record>view>text:first-child{color:#263451;font-size:25rpx;font-weight:700}
+.settlement-date-record>view>text:last-child{color:#78849b;font-size:20rpx;font-weight:500}
+.settlement-date-record>view:last-child>text:first-child{color:#ff526d;font-size:28rpx;font-weight:750}
+.settlement-date-toggle{width:34rpx;color:#63708b!important;font-size:28rpx!important;font-weight:700;text-align:center}
 
 /* 实机对齐：批量栏移出 scroll-view，避免左列被滚动容器裁切。 */
 .consign-batch-bar{right:32rpx;left:32rpx;grid-template-columns:190rpx 1fr 1.2fr;height:104rpx;padding:0 24rpx}

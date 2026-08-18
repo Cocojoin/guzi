@@ -124,7 +124,8 @@ function buildDatabasePendingSettlementItems(product, settlementRecords, fallbac
 
 function reconcileDatabaseInventory(product, settlementRecords) {
   const totalQuantity = Math.max(0, Number(product && product.totalQuantity || 0));
-  const batches = Array.isArray(product && product.soldBatches) ? product.soldBatches : [];
+  const storedBatches = Array.isArray(product && product.soldBatches) ? product.soldBatches : [];
+  const batches = storedBatches.length ? storedBatches : ensurePendingSoldBatches(product, 0);
   const productKeys = new Set([product && product._id, product && product.id]
     .map((value) => String(value || "").trim())
     .filter(Boolean));
@@ -167,10 +168,27 @@ function reconcileDatabaseInventory(product, settlementRecords) {
   return { totalQuantity, soldCount, settledCount, remainingCount, soldBatches };
 }
 
+function getRecordedSettledQuantity(product, settlementRecords) {
+  const productKeys = new Set([product && product._id, product && product.id]
+    .map((value) => String(value || "").trim())
+    .filter(Boolean));
+  return (settlementRecords || []).reduce((recordTotal, record) => {
+    const items = Array.isArray(record && record.settlementItems) ? record.settlementItems : [];
+    return recordTotal + items.reduce((itemTotal, item) => {
+      const itemKeys = [item && item.id, item && item.productId]
+        .map((value) => String(value || "").trim())
+        .filter(Boolean);
+      if (!itemKeys.some((key) => productKeys.has(key))) return itemTotal;
+      return itemTotal + Math.max(0, Number(item && (item.soldQty != null ? item.soldQty : item.quantity) || 0));
+    }, 0);
+  }, 0);
+}
+
 module.exports = {
   buildDatabasePendingSettlementItems,
   buildPendingSettlementItems,
   calcPayableAmount,
   fmt2,
+  getRecordedSettledQuantity,
   reconcileDatabaseInventory
 };
