@@ -1,0 +1,89 @@
+.startup-shell {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background: linear-gradient(180deg, #fcfeff 0%, #eef8ff 100%);
+}
+
+.startup-ad {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: block;
+  width: 100vw;
+  height: calc(100vh - 176rpx - env(safe-area-inset-bottom));
+}
+
+.startup-skip {
+  position: fixed;
+  top: calc(24rpx + env(safe-area-inset-top));
+  left: 24rpx;
+  z-index: 5;
+  padding: 16rpx 28rpx;
+  border: 2rpx solid rgba(255, 255, 255, 0.42);
+  border-radius: 40rpx;
+  background: rgba(31, 41, 55, 0.5);
+  color: #ffffff;
+  font-size: 28rpx;
+  line-height: 1;
+}
+
+.startup-loading {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: calc(176rpx + env(safe-area-inset-bottom));
+  left: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: #24364a;
+}
+
+.startup-mark {
+  font-size: 72rpx;
+}
+
+.startup-name {
+  margin-top: 24rpx;
+  font-size: 40rpx;
+  font-weight: 800;
+}
+
+.startup-tip {
+  margin-top: 20rpx;
+  color: #6b7f95;
+  font-size: 26rpx;
+}
+
+.startup-brand {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 4;
+  height: calc(176rpx + env(safe-area-inset-bottom));
+  padding-bottom: env(safe-area-inset-bottom);
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #ffffff;
+  color: #1f2937;
+}
+
+.startup-brand-logo {
+  width: 72rpx;
+  height: 72rpx;
+  border-radius: 20rpx;
+}
+
+.startup-brand-name {
+  margin-left: 22rpx;
+  font-size: 34rpx;
+  font-weight: 700;
+  line-height: 72rpx;
+}

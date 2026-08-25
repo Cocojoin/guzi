@@ -1,0 +1,26 @@
+<view class="startup-shell">
+  <ad-custom
+    wx:if="{{showAd}}"
+    class="startup-ad"
+    style="width: 100vw; height: calc(100vh - 176rpx - env(safe-area-inset-bottom));"
+    unit-id="adunit-328a99328db12fa8"
+    bindload="adLoad"
+    binderror="adError"
+    bindclose="adClose"
+  ></ad-custom>
+
+  <cover-view wx:if="{{adLoaded}}" class="startup-skip" bindtap="enterMiniProgram">
+    跳过 {{skipCountdown}}秒
+  </cover-view>
+
+  <cover-view wx:if="{{!adLoaded}}" class="startup-loading">
+    <cover-view class="startup-mark">✦</cover-view>
+    <cover-view class="startup-name">谷圈星社</cover-view>
+    <cover-view class="startup-tip">正在加载启动广告</cover-view>
+  </cover-view>
+
+  <cover-view class="startup-brand">
+    <cover-image class="startup-brand-logo" src="/assets/startup-brand-logo.jpg"></cover-image>
+    <cover-view class="startup-brand-name">谷圈星社</cover-view>
+  </cover-view>
+</view>
