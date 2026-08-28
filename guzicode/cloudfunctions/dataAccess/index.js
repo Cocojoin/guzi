@@ -1,4 +1,5 @@
 const cloud = require("wx-server-sdk");
+const crypto = require("crypto");
 
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 
@@ -96,6 +97,23 @@ async function getUserByOpenId(openid) {
   // 云数据库自动写入的 `_openid`，没有后来登录云函数维护的 `openid`。
   const legacyRes = await db.collection(USERS_COLLECTION).where({ _openid: openid }).limit(1).get();
   return (legacyRes.data || [])[0] || null;
+}
+
+function hashSessionToken(token) {
+  return crypto.createHash("sha256").update(String(token || "")).digest("hex");
+}
+
+async function getAdminBySessionToken(adminSessionToken) {
+  if (!adminSessionToken) return null;
+  const tokenHash = hashSessionToken(adminSessionToken);
+  const res = await db.collection(USERS_COLLECTION).where({
+    role: "admin",
+    adminSessionTokenHash: tokenHash
+  }).limit(1).get();
+  const admin = (res.data || [])[0] || null;
+  if (!admin) return null;
+  const expiresAt = new Date(admin.adminSessionExpiresAt || 0).getTime();
+  return expiresAt > Date.now() ? admin : null;
 }
 
 function isAdmin(user) {
@@ -385,8 +403,14 @@ exports.main = async (event) => {
 
   try {
     let requester = null;
+    const adminSessionToken = String((event && event.adminSessionToken) || "").trim();
 
-    if (OPENID) {
+    if (adminSessionToken) {
+      requester = await getAdminBySessionToken(adminSessionToken);
+      if (!requester) {
+        return fail("ADMIN_SESSION_EXPIRED", "管理员登录态已失效，请重新登录");
+      }
+    } else if (OPENID) {
       const currentUser = await getUserByOpenId(OPENID);
       if (currentUser) {
         requester = currentUser;

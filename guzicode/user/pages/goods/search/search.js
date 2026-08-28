@@ -1,5 +1,7 @@
 const productsRepository = require("../../../../utils/productsRepository");
+const session = require("../../../../utils/session");
 const { buildProductCard } = require("../../../../utils/productPresentation");
+const { withAuthRedirect } = require("../../../../utils/authRedirect");
 
 const SEARCH_HISTORY_KEY = "userGoodsSearchHistory";
 const SEARCH_COUNT_KEY = "userSearchCount";
@@ -170,6 +172,11 @@ Page({
   goDetail(event) {
     const id = event.currentTarget.dataset.id;
     if (!id) return;
+    if (!session.getSession()) {
+      const detailUrl = `/user/pages/goods/detail/detail?id=${encodeURIComponent(id)}`;
+      wx.navigateTo({ url: withAuthRedirect("/auth/pages/entry/entry", detailUrl) });
+      return;
+    }
 
     wx.navigateTo({
       url: `/user/pages/goods/detail/detail?id=${id}`

@@ -1,5 +1,6 @@
 const authService = require("../../../utils/authService");
 const session = require("../../../utils/session");
+const { getPostLoginUrl, normalizeAuthRedirect, withAuthRedirect } = require("../../../utils/authRedirect");
 
 function getAvatarText(nickname, account) {
   const preferred = String(nickname || "").trim() || String(account || "").trim();
@@ -29,23 +30,38 @@ Page({
     errors: {
       nickname: ""
     },
-    submitting: false
+    submitting: false,
+    pageTitle: "填写资料",
+    pageSubtitle: "还差一步，就可以开始逛啦",
+    redirectUrl: ""
+  },
+
+  onLoad(options = {}) {
+    this.isWechatOnboarding = options.source === "wechat";
+    this.setData({ redirectUrl: normalizeAuthRedirect(options.redirect) });
+    if (this.isWechatOnboarding) {
+      this.setData({
+        pageTitle: "设置昵称",
+        pageSubtitle: "完成资料后，就可以开始逛啦"
+      });
+    }
   },
 
   onShow() {
     const current = session.getSession();
     if (!current) {
       wx.reLaunch({
-        url: "/auth/pages/login/login"
+        url: withAuthRedirect("/auth/pages/entry/entry", this.data.redirectUrl)
       });
       return;
     }
 
     if (!this.data.nickname) {
       const account = String(current.account || "").trim();
+      const nickname = this.isWechatOnboarding ? "" : account;
       this.setData({
-        nickname: account,
-        avatarText: getAvatarText("", account)
+        nickname,
+        avatarText: getAvatarText(nickname, this.isWechatOnboarding ? "" : account)
       });
     }
   },
@@ -62,7 +78,7 @@ Page({
         fail: () => {
           session.clearSession();
           wx.reLaunch({
-            url: "/auth/pages/login/login"
+            url: withAuthRedirect("/auth/pages/entry/entry", this.data.redirectUrl)
           });
         }
       });
@@ -71,7 +87,7 @@ Page({
 
     session.clearSession();
     wx.reLaunch({
-      url: "/auth/pages/login/login"
+      url: withAuthRedirect("/auth/pages/entry/entry", this.data.redirectUrl)
     });
   },
 
@@ -117,6 +133,13 @@ Page({
     try {
       await authService.updateProfile(userId, this.data.nickname, "");
 
+      session.setSession({
+        userId: current.userId,
+        account: current.account,
+        role: current.role,
+        profilePending: false
+      });
+
       this.setData({
         submitting: false
       });
@@ -126,7 +149,7 @@ Page({
       });
       setTimeout(() => {
         wx.reLaunch({
-          url: session.getHomePathByRole(current.role)
+          url: getPostLoginUrl(current.role, this.data.redirectUrl, session.getHomePathByRole)
         });
       }, 400);
     } catch (error) {

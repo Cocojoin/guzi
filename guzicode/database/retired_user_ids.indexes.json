@@ -1,0 +1,16 @@
+{
+  "collectionName": "retired_user_ids",
+  "indexes": [
+    {
+      "name": "idx_retired_public_id_unique",
+      "fields": [
+        {
+          "field": "publicId",
+          "order": "asc"
+        }
+      ],
+      "unique": true,
+      "description": "已停用用户ID唯一索引"
+    }
+  ]
+}

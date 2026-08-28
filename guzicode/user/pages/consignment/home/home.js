@@ -41,7 +41,7 @@ Page({
   async onShow() {
     const current = session.getSession();
     if (!current) {
-      wx.reLaunch({ url: "/auth/pages/login/login" });
+      wx.reLaunch({ url: "/auth/pages/entry/entry" });
       return;
     }
     try {

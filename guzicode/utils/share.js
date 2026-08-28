@@ -1,5 +1,5 @@
 const DEFAULT_SHARE_IMAGE = "/assets/logo.jpg";
-const DEFAULT_SHARE_PATH = "/auth/pages/login/login";
+const DEFAULT_SHARE_PATH = "/auth/pages/entry/entry";
 
 function ensurePath(path) {
   const value = String(path || "").trim();
@@ -35,7 +35,7 @@ function buildPath(path, query) {
 function buildShareAppMessage(config = {}) {
   return {
     title: config.title || "谷圈星社",
-    path: buildPath(DEFAULT_SHARE_PATH, config.query),
+    path: buildPath(config.path || DEFAULT_SHARE_PATH, config.query),
     imageUrl: config.imageUrl || DEFAULT_SHARE_IMAGE
   };
 }

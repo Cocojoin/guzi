@@ -329,6 +329,9 @@ Page({
     dialogContent: "",
     dialogConfirmText: "",
     dialogCancelText: "取消",
+    unbindReason: "",
+    unbindReasonError: "",
+    unbindSubmitting: false,
     _pageAlive: true,
     _onLoadCompleted: false
   },
@@ -342,7 +345,7 @@ Page({
     
     const currentSession = session.getSession();
     if (!currentSession || currentSession.role !== "admin") {
-      wx.reLaunch({ url: "/auth/pages/login/login" });
+      wx.reLaunch({ url: "/auth/pages/entry/entry" });
       return;
     }
     const sysInfo = wx.getSystemInfoSync();
@@ -394,7 +397,7 @@ Page({
   onShow() {
     const currentSession = session.getSession();
     if (!currentSession || currentSession.role !== "admin") {
-      wx.reLaunch({ url: "/auth/pages/login/login" });
+      wx.reLaunch({ url: "/auth/pages/entry/entry" });
       return;
     }
     const sysInfo = wx.getSystemInfoSync();
@@ -580,6 +583,7 @@ Page({
             name: nickname,
             nickname,
             account: String(u.account || ""),
+            publicId: String(u.publicId || ""),
             contact: String(u.contactWechat || u.contactMobile || ""),
             displayContact: maskContact(u.contactWechat || u.contactMobile),
             rate: Number.isFinite(ratePercent) ? ratePercent : 0,
@@ -589,8 +593,6 @@ Page({
             pendingSettlementCount: 0,
             settledGoodsCount: 0,
             settledCount: 0,
-            metaTop: `账号　${String(u.account || "-")}`,
-            metaBottom: `联系方式　${maskContact(u.contactWechat || u.contactMobile)}`,
             lastLoginText,
             registeredAtText: formatDateTimeLabel(u.createdAt || u.registeredAt),
             registeredDurationText: formatRegisteredDuration(u.createdAt || u.registeredAt),
@@ -1537,6 +1539,88 @@ Page({
     });
   },
 
+  startWechatUnbind() {
+    const user = this.data.currentUser;
+    if (!user) return;
+    if (user.role === "admin") {
+      wx.showToast({ title: "管理员账号不支持微信绑定操作", icon: "none" });
+      return;
+    }
+    if (!user.isWechatBound) {
+      wx.showToast({ title: "当前用户未绑定微信", icon: "none" });
+      return;
+    }
+    if (!user.hasPassword) {
+      wx.showToast({ title: "该用户尚未设置登录密码，解绑后将无法登录", icon: "none" });
+      return;
+    }
+    this.setData({
+      unbindReason: "",
+      unbindReasonError: "",
+      unbindSubmitting: false
+    });
+    this.showDialog({
+      type: "unbindWechat",
+      title: "解除微信绑定？",
+      content: "解除后，该用户将无法继续使用原微信登录；账号资料、寄售商品和结算记录不会删除。",
+      confirmText: "确认解绑"
+    });
+  },
+
+  onUnbindReasonInput(event) {
+    this.setData({
+      unbindReason: String(event.detail.value || ""),
+      unbindReasonError: ""
+    });
+  },
+
+  async doUnbindWechat() {
+    const user = this.data.currentUser;
+    const reason = String(this.data.unbindReason || "").trim();
+    if (!user || this.data.unbindSubmitting) return;
+    if (!reason) {
+      this.setData({ unbindReasonError: "请输入解除绑定原因" });
+      return;
+    }
+
+    this.setData({ unbindSubmitting: true, unbindReasonError: "" });
+    try {
+      await usersRepository.adminUnbindWechat(user.id, reason);
+      await addOperationLog({
+        title: "解除微信绑定",
+        target: `${user.publicId || user.id} · ${user.account || "-"}`,
+        type: "用户",
+        note: `${user.nickname || ""} · 原因：${reason}`
+      });
+      this.setData({
+        showConfirmDialog: false,
+        unbindSubmitting: false,
+        unbindReason: "",
+        unbindReasonError: "",
+        currentUser: { ...user, isWechatBound: false }
+      });
+      wx.showToast({ title: "微信绑定已解除", icon: "success" });
+      this.loadUsersFromDb().then(() => {
+        if (!this.data._pageAlive) return;
+        const currentUser = this.data.users.find((item) => item.id === user.id) || null;
+        this.setData({ currentUser });
+      }).catch((refreshError) => {
+        console.warn("微信解绑成功后刷新用户列表失败", refreshError);
+      });
+    } catch (error) {
+      await addOperationLog({
+        title: "解除微信绑定",
+        target: `${user.publicId || user.id} · ${user.account || "-"}`,
+        type: "用户",
+        note: formatFailureContext(error, `${user.nickname || ""} · 原因：${reason}`),
+        success: false
+      });
+      this.setData({ unbindSubmitting: false });
+      const message = String((error && (error.userMessage || error.message)) || "解绑失败，请稍后重试");
+      wx.showToast({ title: message, icon: "none" });
+    }
+  },
+
   async doResetPassword() {
     const user = this.data.currentUser;
     const currentSession = require("../../../utils/session").getSession();
@@ -1581,6 +1665,7 @@ Page({
   },
 
   closeDialog() {
+    if (this.data.unbindSubmitting) return;
     this.setData({ showConfirmDialog: false });
   },
 
@@ -1588,6 +1673,7 @@ Page({
     const { dialogType } = this.data;
     if (dialogType === "disableConsign" || dialogType === "enableConsign") return this.doToggleConsignPermission();
     if (dialogType === "resetPassword") return this.doResetPassword();
+    if (dialogType === "unbindWechat") return this.doUnbindWechat();
     if (dialogType === "deleteUser") return this.doDeleteCurrentUser();
   },
 
@@ -2787,8 +2873,6 @@ Page({
         note: `${record.items} 件商品，应结算 ¥${record.payable.toFixed(2)}`
       });
       await this.refreshUserStats();
-      await this.loadSoldItemsForCurrentUser();
-      await this.loadSettledRecordsForCurrentUser();
       this.setData({
         settlementItems: [],
         settlementDraftNo: "",
@@ -2799,9 +2883,11 @@ Page({
         settlementActualIncome: "",
         settlementSpreadText: "+ ¥0.00",
         settlementSpreadClass: "money-text-positive",
-        currentView: "settledList",
-        ...this.getViewCopy("settledList")
+        currentView: "settlementUsers",
+        currentUser: null,
+        ...this.getViewCopy("settlementUsers")
       });
+      await this.loadPendingSettlementUsers();
       wx.showToast({ title: "提交成功", icon: "success" });
     } catch (e) {
       await addOperationLog({
@@ -3073,9 +3159,11 @@ Page({
       filteredUsers = filteredUsers.filter((u) => Number(u.inactiveDays || 0) >= minDays);
     }
     const q = userListKeyword.trim();
-    if (q) filteredUsers = filteredUsers.filter((u) =>
-      [u.name, u.account, u.contact].some((value) => String(value || "").toLowerCase().includes(q.toLowerCase()))
-    );
+    if (q) {
+      filteredUsers = filteredUsers.filter((u) =>
+        [u.name, u.account, u.publicId].some((value) => String(value || "").toLowerCase().includes(q.toLowerCase()))
+      );
+    }
     filteredUsers = filteredUsers.map((u) => ({
       ...u,
       selectable: canDeleteUser(u),

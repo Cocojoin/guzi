@@ -6,10 +6,13 @@ Page({
   data: {
     user: null,
     avatarText: "柚",
-    consignmentDesc: "查看寄售说明与开通方式"
+    consignmentDesc: "查看寄售说明与开通方式",
+    isGuest: false
   },
 
   onLoad() {
+    this.goLogin = debounce(this.goLogin.bind(this), 800);
+    this.goSecurity = debounce(this.goSecurity.bind(this), 800);
     this.goPassword = debounce(this.goPassword.bind(this), 800);
     this.goConsignment = debounce(this.goConsignment.bind(this), 800);
     this.logout = debounce(this.logout.bind(this), 800);
@@ -20,7 +23,12 @@ Page({
     if (tabBar) tabBar.setData({ selected: 1 });
     const current = session.getSession();
     if (!current) {
-      wx.reLaunch({ url: "/auth/pages/login/login" });
+      this.setData({
+        user: null,
+        avatarText: "",
+        consignmentDesc: "了解寄售流程与规则",
+        isGuest: true
+      });
       return;
     }
 
@@ -31,11 +39,34 @@ Page({
       this.setData({
         user: { ...user, account: current.account, nickname },
         avatarText: nickname.slice(0, 1),
-        consignmentDesc: enabled ? "寄售商品 · 出售 · 结算" : "查看寄售说明与开通方式"
+        consignmentDesc: enabled ? "寄售商品 · 出售 · 结算" : "查看寄售说明与开通方式",
+        isGuest: false
       });
     } catch (error) {
       wx.showToast({ title: "用户信息加载失败", icon: "none" });
     }
+  },
+
+  goLogin() {
+    wx.navigateTo({ url: "/auth/pages/entry/entry" });
+  },
+
+  copyUserId() {
+    const publicId = String((this.data.user && this.data.user.publicId) || "").trim();
+    if (!publicId) return;
+    wx.setClipboardData({
+      data: publicId,
+      success: () => wx.showToast({ title: "ID已复制", icon: "success" }),
+      fail: () => wx.showToast({ title: "复制失败，请稍后重试", icon: "none" })
+    });
+  },
+
+  goSecurity() {
+    if (!session.getSession()) {
+      this.goLogin();
+      return;
+    }
+    wx.navigateTo({ url: "/user/pages/me/security/security" });
   },
 
   goPassword() {
@@ -45,7 +76,7 @@ Page({
   async goConsignment() {
     const current = session.getSession();
     if (!current) {
-      wx.reLaunch({ url: "/auth/pages/login/login" });
+      wx.navigateTo({ url: "/user/pages/consignment/intro/intro" });
       return;
     }
 
@@ -71,7 +102,7 @@ Page({
 
         session.clearSession();
         wx.reLaunch({
-          url: "/auth/pages/login/login"
+          url: "/auth/pages/entry/entry"
         });
       }
     });

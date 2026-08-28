@@ -20,7 +20,7 @@ Page({
   onLoad(options) {
     const currentSession = session.getSession();
     if (!currentSession || currentSession.role !== "admin") {
-      wx.reLaunch({ url: "/auth/pages/login/login" });
+      wx.reLaunch({ url: "/auth/pages/entry/entry" });
       return;
     }
 

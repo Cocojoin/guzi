@@ -1,3 +1,5 @@
+const session = require("./session");
+
 function extractErrorMessage(error, fallback = "操作失败，请稍后重试") {
   const message = String((error && (error.errMsg || error.message)) || "").trim();
   if (!message) {
@@ -17,10 +19,15 @@ function extractErrorMessage(error, fallback = "操作失败，请稍后重试")
 
 async function invokeAuth(action, data = {}) {
   try {
+    const currentSession = session.getSession();
+    const adminSessionToken = currentSession && currentSession.role === "admin"
+      ? currentSession.adminSessionToken
+      : "";
     const res = await wx.cloud.callFunction({
       name: "auth",
       data: {
         action,
+        ...(adminSessionToken ? { adminSessionToken } : {}),
         ...data
       }
     });
@@ -41,7 +48,20 @@ async function invokeAuth(action, data = {}) {
 
 async function login(account, password) {
   const result = await invokeAuth("login", { account, password });
-  return result.user;
+  return {
+    ...result.user,
+    adminSessionToken: result.adminSessionToken || "",
+    adminSessionExpiresAt: result.adminSessionExpiresAt || ""
+  };
+}
+
+async function wechatLogin() {
+  const result = await invokeAuth("wechatLogin");
+  return {
+    user: result.user,
+    isNewUser: result.isNewUser === true,
+    needsProfile: result.needsProfile === true
+  };
 }
 
 async function register(account, password) {
@@ -58,6 +78,10 @@ async function changePassword(userId, oldPassword, newPassword) {
   await invokeAuth("changePassword", { userId, oldPassword, newPassword });
 }
 
+async function setPassword(userId, newPassword) {
+  await invokeAuth("setPassword", { userId, newPassword });
+}
+
 async function adminResetPassword(requesterUserId, targetUserId, nextPassword = "123456") {
   await invokeAuth("adminResetPassword", {
     requesterUserId,
@@ -66,10 +90,17 @@ async function adminResetPassword(requesterUserId, targetUserId, nextPassword = 
   });
 }
 
+async function adminLogout() {
+  await invokeAuth("adminLogout");
+}
+
 module.exports = {
+  adminLogout,
   adminResetPassword,
   changePassword,
   login,
   register,
-  updateProfile
+  setPassword,
+  updateProfile,
+  wechatLogin
 };

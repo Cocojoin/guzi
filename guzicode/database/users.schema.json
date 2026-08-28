@@ -3,6 +3,37 @@
   "description": "用户账号表，存储登录注册、角色、分佣和联系方式信息",
   "fields": [
     {
+      "name": "publicId",
+      "type": "string",
+      "required": true,
+      "unique": true,
+      "description": "用户对外ID，随机生成的8位数字，首位不为0，永久唯一且不可修改或回收"
+    },
+    {
+      "name": "openid",
+      "type": "string",
+      "required": false,
+      "description": "微信用户在当前小程序下的唯一身份标识"
+    },
+    {
+      "name": "authVersion",
+      "type": "number",
+      "required": false,
+      "description": "普通用户认证版本；解绑微信等安全操作后递增，用于使旧会话失效"
+    },
+    {
+      "name": "adminSessionTokenHash",
+      "type": "string",
+      "required": false,
+      "description": "管理员独立会话令牌哈希；仅管理员账号使用，不存储明文令牌"
+    },
+    {
+      "name": "adminSessionExpiresAt",
+      "type": "date",
+      "required": false,
+      "description": "管理员独立会话过期时间"
+    },
+    {
       "name": "account",
       "type": "string",
       "required": true,
@@ -26,6 +57,12 @@
       "type": "string",
       "required": true,
       "description": "登录密码，正式开发建议加密存储"
+    },
+    {
+      "name": "passwordSet",
+      "type": "boolean",
+      "required": false,
+      "description": "是否已设置账号登录密码；历史账号缺省时按已设置处理"
     },
     {
       "name": "role",
@@ -76,6 +113,12 @@
       "required": true,
       "enum": ["active", "disabled"],
       "description": "账号状态"
+    },
+    {
+      "name": "profileCompleted",
+      "type": "boolean",
+      "required": false,
+      "description": "是否完成首次昵称资料填写；历史数据缺省时按已完成处理"
     },
     {
       "name": "lastLoginAt",

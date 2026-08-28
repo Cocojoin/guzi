@@ -153,9 +153,28 @@ page { background: #fafbff; }
 }
 
 .management-page--pending-users {
+  display: flex;
+  min-height: 0;
   height: 100vh;
+  flex-direction: column;
   overflow: hidden;
+  padding-bottom: calc(144rpx + env(safe-area-inset-bottom));
+}
+
+.management-page--pending-users .pending-users-summary,
+.management-page--pending-users .pending-users-search {
+  flex-shrink: 0;
+}
+
+.management-page--pending-users .pending-users-scroll {
+  height: 0;
+  min-height: 0;
+  flex: 1;
   padding-bottom: 0;
+}
+
+.management-page--pending-users .pending-user-list {
+  margin-bottom: 20rpx;
 }
 
 .management-page--list-offset {
@@ -2085,12 +2104,15 @@ page { background: #fafbff; }
 .management-shell--detail .account-action:not(:last-child)::after{content:"";position:absolute;right:0;bottom:0;left:70rpx;height:2rpx;background:#eef0f5}
 .account-icon{position:relative;width:52rpx;height:52rpx;flex:0 0 52rpx!important;border-radius:50%}
 .account-icon--lock{background:#f2edff;color:#7041ef}
+.account-icon--wechat{display:flex;align-items:center;justify-content:center;background:#eaf9f0;color:#16a765;font-size:22rpx;font-weight:800}
 .account-icon--trash{background:#fff0f1;color:#ff3038}
 .account-icon image{position:absolute;left:50%;top:50%;width:32rpx;height:32rpx;transform:translate(-50%,-50%)}
 .account-action-copy{min-width:0;flex:1 1 auto!important;color:#11182b}
 .management-shell--detail .account-action-copy>view{font-size:27rpx;font-weight:700;line-height:1.3}
 .management-shell--detail .account-action-copy>text{display:block;margin-top:6rpx;color:#65728d;font-size:20rpx;font-weight:400;line-height:1.35}
 .management-shell--detail .account-chevron{flex-shrink:0;color:#66728b;font-size:38rpx;font-weight:400}
+.wechat-unbind-action{flex-shrink:0;padding:10rpx 4rpx;color:#e98332;font-size:22rpx;font-weight:700}
+.wechat-unbind-action--disabled{color:#a7afbd}
 
 /* 重置密码确认弹窗：独立覆盖通用 Dialog 的大字号。 */
 .user-confirm-dialog{width:500rpx;padding:30rpx 34rpx 28rpx!important;border-radius:26rpx!important;background:#fff}
@@ -2102,6 +2124,18 @@ page { background: #fafbff; }
 .user-confirm-dialog .dialog-actions{display:grid;grid-template-columns:1fr 1fr;gap:18rpx;margin-top:30rpx}
 .user-confirm-dialog .dialog-actions .tiny-btn{display:flex;height:60rpx;align-items:center;justify-content:center;padding:0;border:2rpx solid #e1e3eb;border-radius:12rpx;background:#fff;color:#121a2d;font-size:24rpx;font-weight:650}
 .user-confirm-dialog .dialog-actions .tiny-btn--primary{border-color:transparent;background:linear-gradient(100deg,#854df8,#5d26ef);color:#fff}
+.user-confirm-dialog .dialog-actions .tiny-btn--disabled{opacity:.55}
+
+/* 微信解绑确认：身份核对、影响说明和必填原因。 */
+.user-confirm-dialog--unbind{width:540rpx;padding-top:34rpx!important}
+.user-confirm-dialog--unbind .confirm-symbol{margin-top:20rpx;background:linear-gradient(145deg,#fff0d9,#ffe2bd);color:#e77b22}
+.user-confirm-dialog--unbind .dialog-text{margin-top:14rpx;color:#5c6880;font-size:20rpx;font-weight:500;text-align:left}
+.unbind-user-summary{display:flex;flex-direction:column;gap:8rpx;margin-top:18rpx;padding:16rpx 18rpx;border-radius:13rpx;background:#f7f8fc;color:#303a50;font-size:19rpx;line-height:1.45}
+.unbind-reason-wrap{margin-top:18rpx}
+.unbind-reason-wrap textarea{width:100%;height:112rpx;padding:14rpx 16rpx;border:2rpx solid #e0e3ec;border-radius:12rpx;background:#fff;color:#1d2639;font-size:21rpx;line-height:1.45;box-sizing:border-box}
+.unbind-placeholder{color:#a1a9b8}
+.unbind-reason-meta{display:flex;min-height:28rpx;justify-content:space-between;margin-top:7rpx;color:#9aa3b3;font-size:17rpx}
+.unbind-error{color:#ef3e4b}
 
 /* 删除账号弹窗使用独立危险样式，避免继承重置密码的橙色和紫色。 */
 .user-confirm-dialog--danger{width:520rpx;padding-top:34rpx!important}

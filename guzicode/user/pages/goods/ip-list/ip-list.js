@@ -1,7 +1,9 @@
 const productsRepository = require("../../../../utils/productsRepository");
+const session = require("../../../../utils/session");
 const { buildProductCard } = require("../../../../utils/productPresentation");
 const { debounce } = require("../../../../utils/debounce");
 const { buildShareAppMessage, buildShareTimeline, enableShareMenus } = require("../../../../utils/share");
+const { withAuthRedirect } = require("../../../../utils/authRedirect");
 
 function uniqueOptions(products, key, label) {
   const values = Array.from(new Set(
@@ -233,6 +235,11 @@ Page({
   goDetail(event) {
     const id = event.currentTarget.dataset.id;
     if (!id) return;
+    if (!session.getSession()) {
+      const detailUrl = `/user/pages/goods/detail/detail?id=${encodeURIComponent(id)}`;
+      wx.navigateTo({ url: withAuthRedirect("/auth/pages/entry/entry", detailUrl) });
+      return;
+    }
 
     wx.navigateTo({
       url: `/user/pages/goods/detail/detail?id=${id}`

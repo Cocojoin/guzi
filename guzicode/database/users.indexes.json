@@ -2,6 +2,17 @@
   "collectionName": "users",
   "indexes": [
     {
+      "name": "idx_public_id_unique",
+      "fields": [
+        {
+          "field": "publicId",
+          "order": "asc"
+        }
+      ],
+      "unique": true,
+      "description": "用户对外8位ID唯一索引"
+    },
+    {
       "name": "idx_account_unique",
       "fields": [
         {

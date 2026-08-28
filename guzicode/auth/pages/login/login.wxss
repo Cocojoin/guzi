@@ -214,6 +214,17 @@
   color: #1f2937;
 }
 
+.guest-link {
+  min-height: 64rpx;
+  margin-top: 10rpx;
+  color: #667b94;
+  font-size: 27rpx;
+  font-weight: 600;
+  line-height: 64rpx;
+  text-align: center;
+  text-decoration: underline;
+}
+
 @keyframes softFadeIn {
   0% {
     opacity: 0;

@@ -68,6 +68,8 @@
           <text class="link-muted">没有账号？</text>
           <text class="link-text" bindtap="goRegister">去注册</text>
         </view>
+
+        <view class="guest-link" bindtap="continueAsGuest">暂不登录，先逛逛</view>
       </form>
     </view>
   </view>

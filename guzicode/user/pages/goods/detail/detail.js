@@ -1,8 +1,10 @@
 const productsRepository = require("../../../../utils/productsRepository");
+const session = require("../../../../utils/session");
 const { buildProductCard } = require("../../../../utils/productPresentation");
 const { debounce } = require("../../../../utils/debounce");
 const { buildShareAppMessage, buildShareTimeline, enableShareMenus } = require("../../../../utils/share");
 const { getVisibleShopChannels, getContactServiceSetting } = require("../../../../utils/shopChannelsRepository");
+const { withAuthRedirect } = require("../../../../utils/authRedirect");
 
 Page({
   data: {
@@ -18,6 +20,15 @@ Page({
   },
 
   onLoad(options) {
+    if (!session.getSession()) {
+      this.loginRequired = true;
+      const detailUrl = `/user/pages/goods/detail/detail?id=${encodeURIComponent(options.id || "")}`;
+      wx.reLaunch({
+        url: withAuthRedirect("/auth/pages/entry/entry", detailUrl)
+      });
+      return;
+    }
+
     this.goBack = debounce(this.goBack.bind(this), 800);
     this.goEdit = debounce(this.goEdit.bind(this), 800);
     this.deleteProduct = debounce(this.deleteProduct.bind(this), 800);
@@ -28,6 +39,7 @@ Page({
   },
 
   async onShow() {
+    if (this.loginRequired) return;
     await this.loadProduct();
   },
 

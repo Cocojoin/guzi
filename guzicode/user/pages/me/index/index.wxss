@@ -9,6 +9,22 @@
   gap: 30rpx;
 }
 
+.profile-card--guest {
+  height: auto;
+  min-height: 248rpx;
+  padding: 34rpx 30rpx 26rpx;
+  display: block;
+  box-sizing: border-box;
+}
+
+.profile-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 22rpx;
+  box-sizing: border-box;
+}
+
 .avatar {
   width: 104rpx;
   height: 104rpx;
@@ -28,10 +44,102 @@
   height: 100%;
 }
 
+.avatar--guest {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.guest-avatar-head {
+  position: absolute;
+  top: 22rpx;
+  left: 37rpx;
+  width: 30rpx;
+  height: 30rpx;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.92);
+}
+
+.guest-avatar-body {
+  position: absolute;
+  left: 22rpx;
+  bottom: 14rpx;
+  width: 60rpx;
+  height: 36rpx;
+  border-radius: 36rpx 36rpx 18rpx 18rpx;
+  background: rgba(255, 255, 255, 0.92);
+}
+
 .profile-name {
   color: #26384f;
   font-size: 36rpx;
   font-weight: 900;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.profile-main {
+  min-width: 0;
+  width: 0;
+  flex: 1 1 auto;
+}
+
+.profile-guest-desc {
+  margin-top: 8rpx;
+  color: #8b98ad;
+  font-size: 25rpx;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.login-btn {
+  display: flex;
+  width: 142rpx;
+  min-width: 142rpx;
+  max-width: 142rpx;
+  height: 72rpx;
+  flex: 0 0 142rpx;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+  border: 0;
+  border-radius: 36rpx;
+  background: linear-gradient(135deg, #8a6cf5, #675cf2);
+  color: #ffffff;
+  font-size: 30rpx;
+  line-height: 1;
+}
+
+.guest-tip {
+  margin-top: 28rpx;
+  padding-top: 24rpx;
+  border-top: 2rpx solid rgba(210, 219, 234, 0.56);
+  color: #8b98ad;
+  font-size: 23rpx;
+  text-align: center;
+}
+
+.profile-id-row {
+  margin-top: 14rpx;
+  display: flex;
+  align-items: center;
+  color: #8b98ad;
+  font-size: 25rpx;
+  font-weight: 600;
+}
+
+.copy-id {
+  padding: 8rpx 12rpx;
+  margin: -8rpx 0 -8rpx 4rpx;
+  color: #8d9bb2;
+  font-size: 28rpx;
+}
+
+.profile-arrow {
+  color: #94a3b8;
+  font-size: 46rpx;
 }
 
 .menu-card {

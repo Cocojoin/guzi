@@ -13,8 +13,8 @@
 
     <view class="brand-block">
       <view class="brand-mark">☁</view>
-      <view class="brand-title">填写资料</view>
-      <view class="brand-subtitle">还差一步，就可以开始逛啦</view>
+      <view class="brand-title">{{pageTitle}}</view>
+      <view class="brand-subtitle">{{pageSubtitle}}</view>
     </view>
 
     <view class="form-card">

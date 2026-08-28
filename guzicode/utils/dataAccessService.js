@@ -1,3 +1,27 @@
+const session = require("./session");
+
+let redirectingExpiredAdminSession = false;
+
+function redirectExpiredAdminSession(error) {
+  const code = String((error && error.code) || "");
+  if (!["ADMIN_SESSION_EXPIRED", "AUTH_MISMATCH"].includes(code)) {
+    return false;
+  }
+  if (redirectingExpiredAdminSession) return true;
+  const currentSession = session.getSession();
+  if (!currentSession || currentSession.role !== "admin") return false;
+  session.clearSession();
+  redirectingExpiredAdminSession = true;
+  wx.reLaunch({
+    url: "/auth/pages/entry/entry",
+    complete: () => {
+      wx.showToast({ title: "登录已过期，请重新登录", icon: "none" });
+      setTimeout(() => { redirectingExpiredAdminSession = false; }, 1000);
+    }
+  });
+  return true;
+}
+
 function extractErrorMessage(error, fallback = "数据服务调用失败") {
   const message = String((error && (error.errMsg || error.message)) || "").trim();
   if (!message) {
@@ -17,14 +41,23 @@ function extractErrorMessage(error, fallback = "数据服务调用失败") {
 
 async function invoke(action, data = {}) {
   try {
+    const currentSession = session.getSession();
+    const adminSessionToken = currentSession && currentSession.role === "admin"
+      ? currentSession.adminSessionToken
+      : "";
     const res = await wx.cloud.callFunction({
       name: "dataAccess",
-      data: { action, ...data }
+      data: {
+        action,
+        ...(adminSessionToken ? { adminSessionToken } : {}),
+        ...data
+      }
     });
     const result = res && res.result ? res.result : null;
     if (!result || result.ok !== true) {
       const error = new Error(result && result.message ? result.message : "数据服务调用失败");
       error.code = result && result.code ? result.code : "DATA_FUNCTION_FAILED";
+      error.sessionRedirected = redirectExpiredAdminSession(error);
       throw error;
     }
     return result;

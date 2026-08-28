@@ -168,7 +168,7 @@ Page({
     
     const currentSession = session.getSession();
     if (!currentSession || currentSession.role !== "admin") {
-      wx.reLaunch({ url: "/auth/pages/login/login" });
+      wx.reLaunch({ url: "/auth/pages/entry/entry" });
       return;
     }
     const status = String(options.status || "all");
@@ -188,7 +188,7 @@ Page({
   async onShow() {
     const currentSession = session.getSession();
     if (!currentSession || currentSession.role !== "admin") {
-      wx.reLaunch({ url: "/auth/pages/login/login" });
+      wx.reLaunch({ url: "/auth/pages/entry/entry" });
       return;
     }
     await this.loadProducts();

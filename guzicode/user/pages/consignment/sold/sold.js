@@ -26,7 +26,7 @@ Page({
     try {
       const current = session.getSession();
       if (!current) {
-        wx.reLaunch({ url: "/auth/pages/login/login" });
+        wx.reLaunch({ url: "/auth/pages/entry/entry" });
         return;
       }
       const user = await usersRepository.getUserById(current.userId);

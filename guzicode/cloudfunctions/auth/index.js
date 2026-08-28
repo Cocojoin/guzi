@@ -1,10 +1,13 @@
 const cloud = require("wx-server-sdk");
+const crypto = require("crypto");
 
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 
 const db = cloud.database();
 const command = db.command;
 const USERS_COLLECTION = "users";
+const RETIRED_USER_IDS_COLLECTION = "retired_user_ids";
+const ADMIN_SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 function normalizePasswordInput(password) {
   return String(password == null ? "" : password);
@@ -20,6 +23,25 @@ function verifyPassword(plainPassword, storedPassword) {
   return !!stored && stored === plain;
 }
 
+function hashSessionToken(token) {
+  return crypto.createHash("sha256").update(String(token || "")).digest("hex");
+}
+
+async function issueAdminSession(user) {
+  const token = crypto.randomBytes(32).toString("hex");
+  const expiresAt = new Date(Date.now() + ADMIN_SESSION_TTL_MS);
+  const updateData = {
+    adminSessionTokenHash: hashSessionToken(token),
+    adminSessionExpiresAt: expiresAt,
+    lastLoginAt: new Date(),
+    updatedAt: new Date(),
+    openid: command.remove(),
+    _openid: command.remove()
+  };
+  await db.collection(USERS_COLLECTION).doc(user._id).update({ data: updateData });
+  return { token, expiresAt, updateData };
+}
+
 function ok(extra = {}) {
   return { ok: true, ...extra };
 }
@@ -31,6 +53,43 @@ function fail(code, message) {
 async function getUserByAccount(account) {
   const res = await db.collection(USERS_COLLECTION).where({ account }).limit(1).get();
   return (res.data || [])[0] || null;
+}
+
+async function getUserByPublicId(publicId) {
+  const normalizedPublicId = String(publicId || "").trim();
+  if (!normalizedPublicId) {
+    return null;
+  }
+  const res = await db.collection(USERS_COLLECTION).where({ publicId: normalizedPublicId }).limit(1).get();
+  return (res.data || [])[0] || null;
+}
+
+async function isPublicIdRetired(publicId) {
+  const normalizedPublicId = String(publicId || "").trim();
+  if (!normalizedPublicId) return false;
+  const res = await db.collection(RETIRED_USER_IDS_COLLECTION).where({ publicId: normalizedPublicId }).limit(1).get();
+  return (res.data || []).length > 0;
+}
+
+async function generatePublicId() {
+  for (let attempt = 0; attempt < 30; attempt += 1) {
+    const candidate = String(crypto.randomInt(10000000, 100000000));
+    if (!await getUserByPublicId(candidate) && !await isPublicIdRetired(candidate)) {
+      return candidate;
+    }
+  }
+  throw new Error("PUBLIC_ID_GENERATION_EXHAUSTED");
+}
+
+async function ensurePublicId(user) {
+  if (!user || user.publicId) {
+    return user;
+  }
+  const publicId = await generatePublicId();
+  await db.collection(USERS_COLLECTION).doc(user._id).update({
+    data: { publicId, updatedAt: new Date() }
+  });
+  return { ...user, publicId };
 }
 
 function normalizeNicknameKey(nickname) {
@@ -133,11 +192,15 @@ function sanitizeUser(user, options = {}) {
   }
   const sanitized = {
     _id: user._id,
+    publicId: user.publicId || "",
     account: user.account,
     role: user.role,
     nickname: user.nickname || "",
     status: user.status || "active",
-    isAgentEnabled: !!user.isAgentEnabled
+    isAgentEnabled: !!user.isAgentEnabled,
+    profileCompleted: user.profileCompleted !== false,
+    hasPassword: user.passwordSet !== false && !!user.password,
+    isWechatBound: user.role === "admin" ? false : !!(user.openid || user._openid)
   };
   if (options.includeProfile === true) {
     sanitized.avatarUrl = user.avatarUrl || "";
@@ -162,13 +225,25 @@ async function requireRequester(openid) {
   return getUserByOpenId(openid);
 }
 
-async function requireAdmin(openid) {
-  const requester = await requireRequester(openid);
+async function requireAdmin(adminSessionToken) {
+  const tokenHash = hashSessionToken(adminSessionToken);
+  if (!adminSessionToken || !tokenHash) {
+    return fail("AUTH_MISMATCH", "管理员登录态已失效，请重新登录");
+  }
+  const res = await db.collection(USERS_COLLECTION).where({
+    role: "admin",
+    adminSessionTokenHash: tokenHash
+  }).limit(1).get();
+  const requester = (res.data || [])[0] || null;
   if (!requester) {
     return fail("AUTH_MISMATCH", "管理员登录态已失效，请重新登录");
   }
   if (requester.role !== "admin") {
     return fail("FORBIDDEN", "仅管理员可执行此操作");
+  }
+  const expiresAt = new Date(requester.adminSessionExpiresAt || 0).getTime();
+  if (!expiresAt || expiresAt <= Date.now()) {
+    return fail("ADMIN_SESSION_EXPIRED", "管理员登录态已过期，请重新登录");
   }
   return requester;
 }
@@ -211,18 +286,43 @@ async function handleLogin({ account, password }, openid) {
     return fail("INVALID_ACCOUNT", accountError);
   }
 
-  const user = await getUserByAccount(normalizedAccount);
+  let user = await getUserByAccount(normalizedAccount);
   if (!user) {
     return fail("ACCOUNT_NOT_FOUND", "账号不存在，请先注册");
   }
   if (user.status === "disabled") {
     return fail("ACCOUNT_DISABLED", "账号已被禁用，请联系管理员");
   }
+  if (user.passwordSet === false || !user.password) {
+    return fail("PASSWORD_NOT_SET", "该账号暂未设置密码，请使用微信登录");
+  }
   
   if (!verifyPassword(password, user.password)) {
     return fail("PASSWORD_INCORRECT", "密码错误，请重新输入");
   }
 
+  if (user.role === "admin") {
+    const adminSession = await issueAdminSession(user);
+    return ok({
+      user: sanitizeUser({
+        ...user,
+        ...adminSession.updateData,
+        openid: "",
+        _openid: ""
+      }),
+      adminSessionToken: adminSession.token,
+      adminSessionExpiresAt: adminSession.expiresAt
+    });
+  }
+
+  if (openid && user.openid !== openid) {
+    const boundUser = await getUserByOpenId(openid);
+    if (boundUser && boundUser._id !== user._id) {
+      return fail("WECHAT_ALREADY_BOUND", "当前微信已绑定其他账号");
+    }
+  }
+
+  user = await ensurePublicId(user);
   const nextData = {
     lastLoginAt: new Date(),
     updatedAt: new Date()
@@ -233,6 +333,87 @@ async function handleLogin({ account, password }, openid) {
 
   await db.collection(USERS_COLLECTION).doc(user._id).update({ data: nextData });
   return ok({ user: sanitizeUser({ ...user, ...nextData }) });
+}
+
+async function handleWechatLogin(_, openid) {
+  if (!openid) {
+    return fail("WECHAT_IDENTITY_MISSING", "微信身份获取失败，请稍后重试");
+  }
+
+  let existingUser = await getUserByOpenId(openid);
+  if (existingUser) {
+    if (existingUser.role === "admin") {
+      return fail("ADMIN_WECHAT_NOT_SUPPORTED", "管理员账号不支持微信登录或微信绑定");
+    }
+    if (existingUser.status === "disabled") {
+      return fail("ACCOUNT_DISABLED", "账号已被禁用，请联系管理员");
+    }
+
+    existingUser = await ensurePublicId(existingUser);
+    const nextData = {
+      openid,
+      lastLoginAt: new Date(),
+      updatedAt: new Date()
+    };
+    await db.collection(USERS_COLLECTION).doc(existingUser._id).update({ data: nextData });
+    const isLegacyWechatUser = /^wx[0-9a-f]{18}$/.test(String(existingUser.account || ""))
+      && existingUser.profileCompleted == null;
+    return ok({
+      user: sanitizeUser({ ...existingUser, ...nextData }),
+      isNewUser: false,
+      needsProfile: existingUser.profileCompleted === false || isLegacyWechatUser
+    });
+  }
+
+  const identityHash = crypto.createHash("sha256").update(openid).digest("hex");
+  const publicId = await generatePublicId();
+  const account = `gz${publicId}`;
+  const accountConflict = await getUserByAccount(account);
+  if (accountConflict) {
+    return fail("WECHAT_ACCOUNT_CONFLICT", "微信账号初始化失败，请稍后重试");
+  }
+
+  let nickname = "";
+  for (let offset = 0; offset <= 24; offset += 6) {
+    const candidate = `微信用户${identityHash.slice(offset, offset + 6)}`;
+    if (!await findUserByNicknameConflict(candidate)) {
+      nickname = candidate;
+      break;
+    }
+  }
+  if (!nickname) {
+    return fail("WECHAT_NICKNAME_CONFLICT", "微信账号初始化失败，请稍后重试");
+  }
+
+  const now = new Date();
+  const userData = {
+    publicId,
+    account,
+    nickname,
+    nicknameKey: normalizeNicknameKey(nickname),
+    password: "",
+    passwordSet: false,
+    role: "normal_user",
+    isAgentEnabled: false,
+    platformRate: null,
+    commissionRate: null,
+    contactWechat: "",
+    contactMobile: "",
+    avatarUrl: "",
+    status: "active",
+    profileCompleted: false,
+    lastLoginAt: now,
+    openid,
+    createdAt: now,
+    updatedAt: now
+  };
+  const res = await db.collection(USERS_COLLECTION).add({ data: userData });
+
+  return ok({
+    user: sanitizeUser({ _id: res._id, ...userData }),
+    isNewUser: true,
+    needsProfile: true
+  });
 }
 
 async function handleRegister({ account, password }, openid) {
@@ -251,6 +432,12 @@ async function handleRegister({ account, password }, openid) {
   if (existing) {
     return fail("ACCOUNT_EXISTS", "账号已存在，请更换账号");
   }
+  if (openid) {
+    const boundUser = await getUserByOpenId(openid);
+    if (boundUser) {
+      return fail("WECHAT_ALREADY_BOUND", "当前微信已绑定其他账号");
+    }
+  }
 
   const initialNickname = normalizedAccount;
   const initialNicknameKey = normalizeNicknameKey(initialNickname);
@@ -260,12 +447,15 @@ async function handleRegister({ account, password }, openid) {
   }
 
   const now = new Date();
+  const publicId = await generatePublicId();
   const res = await db.collection(USERS_COLLECTION).add({
     data: {
+      publicId,
       account: normalizedAccount,
       nickname: initialNickname,
       nicknameKey: initialNicknameKey,
       password: hashPassword(normalizedPassword),
+      passwordSet: true,
       role: "normal_user",
       isAgentEnabled: false,
       platformRate: null,
@@ -274,6 +464,7 @@ async function handleRegister({ account, password }, openid) {
       contactMobile: "",
       avatarUrl: "",
       status: "active",
+      profileCompleted: false,
       lastLoginAt: null,
       openid: openid || "",
       createdAt: now,
@@ -284,6 +475,7 @@ async function handleRegister({ account, password }, openid) {
   return ok({
     user: {
       _id: res._id,
+      publicId,
       account: normalizedAccount,
       role: "normal_user",
       nickname: initialNickname,
@@ -321,6 +513,7 @@ async function handleUpdateProfile({ userId, nickname, avatarUrl }, openid) {
       nickname: normalizedNickname,
       nicknameKey,
       avatarUrl: nextAvatarUrl,
+      profileCompleted: true,
       updatedAt: new Date()
     }
   });
@@ -330,33 +523,37 @@ async function handleUpdateProfile({ userId, nickname, avatarUrl }, openid) {
       ...user,
       nickname: normalizedNickname,
       nicknameKey,
-      avatarUrl: nextAvatarUrl
+      avatarUrl: nextAvatarUrl,
+      profileCompleted: true
     }, { includeProfile: true })
   });
 }
 
-async function handleGetUserById({ userId }, openid) {
+async function handleGetUserById({ userId, adminSessionToken }, openid) {
   const normalizedUserId = String(userId || "").trim();
-  const targetUser = await getUserById(normalizedUserId);
+  let targetUser = await getUserById(normalizedUserId);
   if (!targetUser) {
     return ok({ user: null });
   }
 
   const requester = await requireRequester(openid);
   const isSelf = !!requester && requester._id === targetUser._id;
-  const isAdmin = !!requester && requester.role === "admin";
+  const admin = await requireAdmin(adminSessionToken);
+  const isAdmin = !!admin && admin.ok !== false;
 
   if (!isSelf && !isAdmin) {
     return fail("FORBIDDEN", "暂无操作权限，请联系管理员");
   }
+
+  targetUser = await ensurePublicId(targetUser);
 
   return ok({
     user: sanitizeUser(targetUser, { includeProfile: true })
   });
 }
 
-async function handleListConsignmentUsers(_, openid) {
-  const admin = await requireAdmin(openid);
+async function handleListConsignmentUsers({ adminSessionToken } = {}) {
+  const admin = await requireAdmin(adminSessionToken);
   if (admin && admin.ok === false) {
     return admin;
   }
@@ -385,15 +582,16 @@ async function handleListConsignmentUsers(_, openid) {
   });
 }
 
-async function handleListUsers({ includePassword } = {}, openid) {
-  const admin = await requireAdmin(openid);
+async function handleListUsers({ includePassword, adminSessionToken } = {}) {
+  const admin = await requireAdmin(adminSessionToken);
   if (admin && admin.ok === false) {
     return admin;
   }
 
   const rows = await queryAllUsers();
+  const rowsWithPublicId = await Promise.all(rows.map((item) => ensurePublicId(item)));
   return ok({
-    users: rows
+    users: rowsWithPublicId
       .filter((item) => item.role !== "admin")
       .map((item) => sanitizeUser(item, {
         includeProfile: true,
@@ -402,8 +600,8 @@ async function handleListUsers({ includePassword } = {}, openid) {
   });
 }
 
-async function handleAdminUpdateUserProfile({ userId, nickname, contactWechat, platformRate }, openid) {
-  const admin = await requireAdmin(openid);
+async function handleAdminUpdateUserProfile({ userId, nickname, contactWechat, platformRate, adminSessionToken }) {
+  const admin = await requireAdmin(adminSessionToken);
   if (admin && admin.ok === false) {
     return admin;
   }
@@ -451,8 +649,8 @@ async function handleAdminUpdateUserProfile({ userId, nickname, contactWechat, p
   });
 }
 
-async function handleAdminToggleConsignPermission({ userId, enabled }, openid) {
-  const admin = await requireAdmin(openid);
+async function handleAdminToggleConsignPermission({ userId, enabled, adminSessionToken }) {
+  const admin = await requireAdmin(adminSessionToken);
   if (admin && admin.ok === false) {
     return admin;
   }
@@ -479,8 +677,8 @@ async function handleAdminToggleConsignPermission({ userId, enabled }, openid) {
   });
 }
 
-async function handleAdminDeleteUsers({ userIds }, openid) {
-  const admin = await requireAdmin(openid);
+async function handleAdminDeleteUsers({ userIds, adminSessionToken }) {
+  const admin = await requireAdmin(adminSessionToken);
   if (admin && admin.ok === false) {
     return admin;
   }
@@ -494,7 +692,19 @@ async function handleAdminDeleteUsers({ userIds }, openid) {
   }
 
   const targets = await Promise.all(ids.map((id) => getUserById(id)));
-  const validTargets = targets.filter(Boolean).filter((item) => item.role !== "admin");
+  const validTargets = await Promise.all(
+    targets.filter(Boolean).filter((item) => item.role !== "admin").map((item) => ensurePublicId(item))
+  );
+  const now = new Date();
+  await Promise.all(validTargets
+    .filter((item) => item.publicId)
+    .map((item) => db.collection(RETIRED_USER_IDS_COLLECTION).add({
+      data: {
+        publicId: item.publicId,
+        originalUserId: item._id,
+        retiredAt: now
+      }
+    })));
   await Promise.all(validTargets.map((item) => db.collection(USERS_COLLECTION).doc(item._id).remove()));
 
   return ok({
@@ -510,14 +720,23 @@ async function handleChangePassword({ userId, oldPassword, newPassword }, openid
   if (!openid || user.openid !== openid) {
     return fail("AUTH_MISMATCH", "登录态已失效，请重新登录");
   }
+  if (user.passwordSet === false || !user.password) {
+    return fail("PASSWORD_NOT_SET", "当前账号尚未设置密码");
+  }
   
   if (!verifyPassword(oldPassword, user.password)) {
     return fail("PASSWORD_INCORRECT", "原密码错误，请重新输入");
   }
 
+  const normalizedNewPassword = String(newPassword || "");
+  if (!/^(?=.*[A-Za-z])(?=.*\d)[A-Za-z\d]{6,20}$/.test(normalizedNewPassword)) {
+    return fail("INVALID_PASSWORD", "密码需为6-20位，且包含字母和数字");
+  }
+
   await db.collection(USERS_COLLECTION).doc(user._id).update({
     data: {
-      password: hashPassword(newPassword),
+      password: hashPassword(normalizedNewPassword),
+      passwordSet: true,
       updatedAt: new Date()
     }
   });
@@ -525,16 +744,35 @@ async function handleChangePassword({ userId, oldPassword, newPassword }, openid
   return ok();
 }
 
-async function handleAdminResetPassword({ requesterUserId, targetUserId, nextPassword }, openid) {
-  const requester = await getUserById(String(requesterUserId || "").trim());
-  if (!requester) {
-    return fail("REQUESTER_NOT_FOUND", "管理员身份失效，请重新登录");
+async function handleSetPassword({ userId, newPassword }, openid) {
+  const user = await getUserById(String(userId || "").trim());
+  if (!user) {
+    return fail("USER_NOT_FOUND", "用户不存在");
   }
-  if (requester.role !== "admin") {
-    return fail("FORBIDDEN", "仅管理员可执行此操作");
+  if (!openid || user.openid !== openid) {
+    return fail("AUTH_MISMATCH", "登录态已失效，请重新登录");
   }
-  if (!openid || requester.openid !== openid) {
-    return fail("AUTH_MISMATCH", "管理员登录态已失效，请重新登录");
+  if (user.passwordSet !== false && user.password) {
+    return fail("PASSWORD_ALREADY_SET", "当前账号已设置密码，请使用修改密码");
+  }
+  const normalizedPassword = String(newPassword || "");
+  if (!/^(?=.*[A-Za-z])(?=.*\d)[A-Za-z\d]{6,20}$/.test(normalizedPassword)) {
+    return fail("INVALID_PASSWORD", "密码需为6-20位，且包含字母和数字");
+  }
+  await db.collection(USERS_COLLECTION).doc(user._id).update({
+    data: {
+      password: hashPassword(normalizedPassword),
+      passwordSet: true,
+      updatedAt: new Date()
+    }
+  });
+  return ok();
+}
+
+async function handleAdminResetPassword({ targetUserId, nextPassword, adminSessionToken }) {
+  const requester = await requireAdmin(adminSessionToken);
+  if (requester && requester.ok === false) {
+    return requester;
   }
 
   const target = await getUserById(String(targetUserId || "").trim());
@@ -545,10 +783,76 @@ async function handleAdminResetPassword({ requesterUserId, targetUserId, nextPas
   await db.collection(USERS_COLLECTION).doc(target._id).update({
     data: {
       password: hashPassword(String(nextPassword || "123456")),
+      passwordSet: true,
       updatedAt: new Date()
     }
   });
 
+  return ok();
+}
+
+async function handleAdminUnbindWechat({ userId, reason, adminSessionToken }) {
+  const admin = await requireAdmin(adminSessionToken);
+  if (admin && admin.ok === false) {
+    return admin;
+  }
+
+  const targetUser = await getUserById(String(userId || "").trim());
+  if (!targetUser) {
+    return fail("USER_NOT_FOUND", "用户不存在");
+  }
+  if (targetUser.role === "admin") {
+    return fail("ADMIN_WECHAT_NOT_SUPPORTED", "管理员账号不支持微信绑定操作");
+  }
+  if (!(targetUser.openid || targetUser._openid)) {
+    return fail("WECHAT_NOT_BOUND", "当前用户未绑定微信");
+  }
+  if (targetUser.passwordSet === false || !targetUser.password) {
+    return fail("PASSWORD_NOT_SET", "该用户尚未设置登录密码，解绑后将无法登录");
+  }
+
+  const normalizedReason = String(reason || "").trim();
+  if (!normalizedReason) {
+    return fail("UNBIND_REASON_REQUIRED", "请输入解除绑定原因");
+  }
+  if (normalizedReason.length > 100) {
+    return fail("UNBIND_REASON_TOO_LONG", "解除绑定原因不能超过100字");
+  }
+
+  const nextAuthVersion = Number(targetUser.authVersion || 0) + 1;
+  const updatedAt = new Date();
+  await db.collection(USERS_COLLECTION).doc(targetUser._id).update({
+    data: {
+      openid: command.remove(),
+      _openid: command.remove(),
+      authVersion: nextAuthVersion,
+      updatedAt
+    }
+  });
+
+  return ok({
+    user: sanitizeUser({
+      ...targetUser,
+      openid: "",
+      _openid: "",
+      authVersion: nextAuthVersion,
+      updatedAt
+    }, { includeProfile: true })
+  });
+}
+
+async function handleAdminLogout({ adminSessionToken }) {
+  const admin = await requireAdmin(adminSessionToken);
+  if (admin && admin.ok === false) {
+    return admin;
+  }
+  await db.collection(USERS_COLLECTION).doc(admin._id).update({
+    data: {
+      adminSessionTokenHash: command.remove(),
+      adminSessionExpiresAt: command.remove(),
+      updatedAt: new Date()
+    }
+  });
   return ok();
 }
 
@@ -559,6 +863,9 @@ exports.main = async (event) => {
   try {
     if (action === "login") {
       return await handleLogin(event, OPENID);
+    }
+    if (action === "wechatLogin") {
+      return await handleWechatLogin(event, OPENID);
     }
     if (action === "register") {
       return await handleRegister(event, OPENID);
@@ -587,8 +894,17 @@ exports.main = async (event) => {
     if (action === "changePassword") {
       return await handleChangePassword(event, OPENID);
     }
+    if (action === "setPassword") {
+      return await handleSetPassword(event, OPENID);
+    }
     if (action === "adminResetPassword") {
       return await handleAdminResetPassword(event, OPENID);
+    }
+    if (action === "adminUnbindWechat") {
+      return await handleAdminUnbindWechat(event);
+    }
+    if (action === "adminLogout") {
+      return await handleAdminLogout(event);
     }
     return fail("UNKNOWN_ACTION", "未知认证操作");
   } catch (error) {

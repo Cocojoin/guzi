@@ -1,9 +1,12 @@
 [
   {
+    "publicId": "90000001",
+    "openid": "",
     "account": "admin",
     "nickname": "系统管理员",
     "nicknameKey": "系统管理员",
     "password": "cc19980905",
+    "passwordSet": true,
     "role": "admin",
     "isAgentEnabled": false,
     "platformRate": null,
@@ -12,6 +15,7 @@
     "contactMobile": "",
     "avatarUrl": "",
     "status": "active",
+    "profileCompleted": true,
     "lastLoginAt": null,
     "createdAt": "2026-05-19T00:00:00.000Z",
     "updatedAt": "2026-05-19T00:00:00.000Z"

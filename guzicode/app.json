@@ -1,8 +1,8 @@
 {
   "pages": [
     "pages/startup/startup",
+    "auth/pages/entry/entry",
     "auth/pages/login/login",
-    "admin/pages/goods/list/list",
     "auth/pages/register/register",
     "auth/pages/profile/profile",
     "user/pages/goods/list/list",
@@ -10,6 +10,7 @@
     "user/pages/goods/ip-list/ip-list",
     "user/pages/goods/detail/detail",
     "user/pages/me/index/index",
+    "user/pages/me/security/security",
     "user/pages/me/password/password",
     "user/pages/consignment/home/home",
     "user/pages/consignment/intro/intro",
@@ -17,26 +18,35 @@
     "user/pages/consignment/upload/upload",
     "user/pages/consignment/sold/sold",
     "user/pages/consignment/settled/settled",
-    "user/pages/consignment/settlement-detail/settlement-detail",
-    "admin/pages/goods/detail/detail",
-    "admin/pages/goods/upload/upload",
-    "admin/pages/goods/edit/edit",
-    "admin/pages/goods/batch-status/batch-status",
-    "admin/pages/goods/batch-sold/batch-sold",
-    "admin/pages/goods/batch-links/batch-links",
-    "admin/pages/goods/batch-upload/batch-upload",
-    "admin/pages/stats/stats",
-    "admin/pages/users/users",
-    "admin/pages/users/pending-analysis/pending-analysis",
-    "admin/pages/settings/settings",
-    "admin/pages/settings/shop-channels/shop-channels",
-    "admin/pages/settings/shop-channels/editor/editor",
-    "admin/pages/settings/ip-groups/ip-groups",
-    "admin/pages/settings/ip-groups/detail/detail",
-    "admin/pages/settings/ip-groups/assign/assign",
-    "admin/pages/settings/operation-log/operation-log",
-    "admin/pages/settings/data-backup/data-backup",
-    "admin/pages/settings/export-data/export-data"
+    "user/pages/consignment/settlement-detail/settlement-detail"
+  ],
+  "subPackages": [
+    {
+      "root": "admin",
+      "name": "admin",
+      "pages": [
+        "pages/goods/list/list",
+        "pages/goods/detail/detail",
+        "pages/goods/upload/upload",
+        "pages/goods/edit/edit",
+        "pages/goods/batch-status/batch-status",
+        "pages/goods/batch-sold/batch-sold",
+        "pages/goods/batch-links/batch-links",
+        "pages/goods/batch-upload/batch-upload",
+        "pages/stats/stats",
+        "pages/users/users",
+        "pages/users/pending-analysis/pending-analysis",
+        "pages/settings/settings",
+        "pages/settings/shop-channels/shop-channels",
+        "pages/settings/shop-channels/editor/editor",
+        "pages/settings/ip-groups/ip-groups",
+        "pages/settings/ip-groups/detail/detail",
+        "pages/settings/ip-groups/assign/assign",
+        "pages/settings/operation-log/operation-log",
+        "pages/settings/data-backup/data-backup",
+        "pages/settings/export-data/export-data"
+      ]
+    }
   ],
   "window": {
     "navigationBarTitleText": "谷圈星社",

@@ -303,7 +303,7 @@ Page({
     const form = this.data.form;
     const current = session.getSession();
     if (!current) {
-      wx.reLaunch({ url: "/auth/pages/login/login" });
+      wx.reLaunch({ url: "/auth/pages/entry/entry" });
       return;
     }
 

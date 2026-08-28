@@ -5,6 +5,7 @@ const { debounce } = require("../../../utils/debounce");
 const dataAccessService = require("../../../utils/dataAccessService");
 const productsRepository = require("../../../utils/productsRepository");
 const usersRepository = require("../../../utils/usersRepository");
+const authService = require("../../../utils/authService");
 const { getRecordedSettledQuantity, reconcileDatabaseInventory } = require("../../../utils/settlementPresentation");
 
 function getExpectedStatus(product, inventory) {
@@ -132,7 +133,7 @@ Page({
     const currentSession = session.getSession();
     if (!currentSession || currentSession.role !== "admin") {
       wx.reLaunch({
-        url: "/auth/pages/login/login"
+        url: "/auth/pages/entry/entry"
       });
       return;
     }
@@ -561,7 +562,7 @@ Page({
       content: "确认退出当前账号吗？",
       confirmText: "退出",
       cancelText: "取消",
-      success: (res) => {
+      success: async (res) => {
         if (!res.confirm) {
           return;
         }
@@ -572,6 +573,11 @@ Page({
           type: "登录",
           note: "管理员主动退出系统"
         });
+        try {
+          await authService.adminLogout();
+        } catch (error) {
+          console.warn("管理员服务端会话撤销失败，将继续清除本地登录态", error);
+        }
         session.clearSession();
 
         wx.showToast({
@@ -581,7 +587,7 @@ Page({
 
         setTimeout(() => {
           wx.reLaunch({
-            url: "/auth/pages/login/login"
+            url: "/auth/pages/entry/entry"
           });
         }, 300);
       }

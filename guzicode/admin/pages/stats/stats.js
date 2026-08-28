@@ -196,8 +196,8 @@ Page({
     statsLoading: true,
     statsLoaded: false,
     // 首页口径与明细页口径分开保存，首页切换不影响明细页。
-    statMode: "all",
-    homeStatMode: "all",
+    statMode: "month",
+    homeStatMode: "month",
     showMonthPanel: false,
     selectedMonth: "",
     panelYear: 2026,
@@ -398,7 +398,13 @@ Page({
   async onShow() {
     const currentSession = session.getSession();
     if (!currentSession || currentSession.role !== "admin") {
-      wx.reLaunch({ url: "/auth/pages/login/login" });
+      wx.reLaunch({ url: "/auth/pages/entry/entry" });
+      return;
+    }
+    if (currentSession.legacyAdminSession) {
+      session.clearSession();
+      wx.showToast({ title: "管理端已升级，请重新登录", icon: "none" });
+      wx.reLaunch({ url: "/auth/pages/entry/entry" });
       return;
     }
     const sysInfo = wx.getSystemInfoSync();
@@ -622,6 +628,7 @@ Page({
     } catch (error) {
       this.setData({ statsLoading: false });
       console.error("loadAllStatsData error:", error && error.collectionName ? { collectionName: error.collectionName, error } : error);
+      if (error && error.sessionRedirected) return;
       wx.showToast({ title: (error && error.message) || "统计数据加载失败", icon: "none" });
     }
   },

@@ -1,6 +1,7 @@
 const authService = require("../../../utils/authService");
 const session = require("../../../utils/session");
 const { buildShareAppMessage, buildShareTimeline, enableShareMenus } = require("../../../utils/share");
+const { normalizeAuthRedirect, withAuthRedirect } = require("../../../utils/authRedirect");
 
 function validateAccount(value) {
   if (!value) {
@@ -52,10 +53,12 @@ Page({
     },
     passwordVisible: false,
     confirmPasswordVisible: false,
-    submitting: false
+    submitting: false,
+    redirectUrl: ""
   },
 
-  onLoad() {
+  onLoad(options = {}) {
+    this.setData({ redirectUrl: normalizeAuthRedirect(options.redirect) });
     enableShareMenus();
   },
 
@@ -149,7 +152,7 @@ Page({
         icon: "success"
       });
       wx.navigateTo({
-        url: "/auth/pages/profile/profile"
+        url: withAuthRedirect("/auth/pages/profile/profile", this.data.redirectUrl)
       });
     } catch (error) {
       console.error("注册失败", error);

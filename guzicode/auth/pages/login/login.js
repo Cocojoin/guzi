@@ -2,6 +2,7 @@ const authService = require("../../../utils/authService");
 const session = require("../../../utils/session");
 const { addOperationLog } = require("../../../utils/adminSettings");
 const { buildShareAppMessage, buildShareTimeline, enableShareMenus } = require("../../../utils/share");
+const { getPostLoginUrl, normalizeAuthRedirect, withAuthRedirect } = require("../../../utils/authRedirect");
 
 function validateAccount(value) {
   if (!value) {
@@ -20,8 +21,8 @@ function validatePassword(value) {
     return "请输入密码";
   }
 
-  if (!/^[A-Za-z\d]{6,12}$/.test(value)) {
-    return "密码需为6-12位数字或字母";
+  if (!/^[A-Za-z\d]{6,20}$/.test(value)) {
+    return "密码需为6-20位数字或字母";
   }
 
   return "";
@@ -48,7 +49,12 @@ Page({
       password: ""
     },
     passwordVisible: false,
-    submitting: false
+    submitting: false,
+    redirectUrl: ""
+  },
+
+  onLoad(options = {}) {
+    this.setData({ redirectUrl: normalizeAuthRedirect(options.redirect) });
   },
 
   onShow() {
@@ -59,7 +65,9 @@ Page({
     }
 
     wx.reLaunch({
-      url: session.getHomePathByRole(currentSession.role)
+      url: currentSession.profilePending
+        ? withAuthRedirect("/auth/pages/profile/profile?source=wechat", this.data.redirectUrl)
+        : getPostLoginUrl(currentSession.role, this.data.redirectUrl, session.getHomePathByRole)
     });
   },
 
@@ -118,7 +126,9 @@ Page({
       session.setSession({
         userId: user._id,
         account: user.account,
-        role: user.role
+        role: user.role,
+        adminSessionToken: user.adminSessionToken,
+        adminSessionExpiresAt: user.adminSessionExpiresAt
       });
 
       this.setData({ submitting: false });
@@ -136,7 +146,7 @@ Page({
       });
       setTimeout(() => {
         wx.reLaunch({
-          url: session.getHomePathByRole(user.role)
+          url: getPostLoginUrl(user.role, this.data.redirectUrl, session.getHomePathByRole)
         });
       }, 400);
     } catch (error) {
@@ -157,8 +167,15 @@ Page({
 
   goRegister() {
     wx.navigateTo({
-      url: "/auth/pages/register/register"
+      url: withAuthRedirect("/auth/pages/register/register", this.data.redirectUrl)
     });
+  },
+
+  continueAsGuest() {
+    if (this.data.submitting) {
+      return;
+    }
+    wx.reLaunch({ url: "/user/pages/goods/list/list" });
   },
 
   onShareAppMessage() {

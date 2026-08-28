@@ -23,10 +23,15 @@ function extractErrorMessage(error, fallback = "操作失败，请稍后重试")
 
 async function invokeAuth(action, data = {}) {
   try {
+    const currentSession = session.getSession();
+    const adminSessionToken = currentSession && currentSession.role === "admin"
+      ? currentSession.adminSessionToken
+      : "";
     const res = await wx.cloud.callFunction({
       name: "auth",
       data: {
         action,
+        ...(adminSessionToken ? { adminSessionToken } : {}),
         ...data
       }
     });
@@ -111,11 +116,18 @@ async function adminDeleteUsers(userIds) {
   return result.deletedUserIds || [];
 }
 
+async function adminUnbindWechat(userId, reason) {
+  const result = await invokeAuth("adminUnbindWechat", { userId, reason });
+  return result.user || null;
+}
+
 module.exports = {
   adminDeleteUsers,
+  adminUnbindWechat,
   adminToggleConsignPermission,
   adminUpdateUserProfile,
   getUserById,
   listConsignmentUsers,
   listUsers
 };
+const session = require("./session");

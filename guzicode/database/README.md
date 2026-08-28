@@ -6,7 +6,8 @@
 - `users.init.json`：初始化数据数组格式，当前包含 1 条管理员账号
 - `users.init.jsonl`：微信云开发导入用 JSON Lines 格式，当前包含 1 条管理员账号
 - `users.init.import.json`：微信开发者工具可选择的 JSON Lines 导入文件，当前包含 1 条管理员账号
-- `users.indexes.json`：索引建议，包含账号唯一索引和昵称唯一键索引
+- `users.indexes.json`：索引建议，包含用户 ID、账号和昵称唯一键索引
+- `retired_user_ids.schema.json` / `retired_user_ids.indexes.json`：已删除用户 ID 永久保留表及唯一索引，防止 ID 被重新分配
 - `products.schema.json` / `settlement_records.schema.json`：商品和结算记录字段设计
 - `material_expenses.schema.json` / `logistics_expenses.schema.json` / `tech_service_expenses.schema.json` / `other_expenses.schema.json`：统计页支出集合字段设计
 - `admin_operation_logs.schema.json`：管理端操作日志字段设计
@@ -22,6 +23,7 @@
 | 集合名 | 用途 |
 | --- | --- |
 | `users` | 登录、用户管理 |
+| `retired_user_ids` | 永久保留已注销或删除的用户 ID，必须在启用微信登录前创建 |
 | `products` | 商品管理、用户端商品浏览 |
 | `settlement_records` | 结算记录 |
 | `material_expenses` | 材料支出 |
@@ -39,16 +41,20 @@
 4. 打开「数据库」
 5. 新建集合，名称填写 `users`
 6. 将 `users.schema.json` 作为字段设计参考，按字段创建集合结构
-7. 参考 `users.indexes.json` 创建索引，至少保证 `account` 为唯一索引；如果要启用昵称唯一，请同时创建 `nicknameKey` 唯一索引
+7. 先部署新版 `auth` 云函数并打开一次管理端用户列表，为历史用户补齐 `publicId`
+8. 确认所有历史用户均已有 8 位 `publicId` 后，再参考 `users.indexes.json` 创建唯一索引；至少保证 `publicId`、`account` 唯一
 
 建议创建完成后确认字段包含：
 
 | 字段名 | 类型 | 说明 |
 | --- | --- | --- |
+| publicId | String | 对外展示的8位用户ID，唯一且不可修改 |
+| openid | String | 当前小程序微信身份标识，已绑定时填写 |
 | account | String | 登录账号，唯一 |
 | nickname | String | 用户昵称，不能为空 |
 | nicknameKey | String / Null | 昵称唯一键，保存 `trim + 小写` 后的值 |
 | password | String | 登录密码明文，由云函数侧校验 |
+| passwordSet | Boolean | 是否已设置账号登录密码，历史缺省按已设置处理 |
 | role | String | `admin` / `consignment_user` / `normal_user` |
 | isAgentEnabled | Boolean | 是否开启代理权限 |
 | platformRate | Number / Null | 平台抽成比例 |
@@ -57,6 +63,7 @@
 | contactMobile | String | 手机号联系方式 |
 | avatarUrl | String | 头像地址 |
 | status | String | `active` / `disabled` |
+| profileCompleted | Boolean | 是否已完成首次昵称资料填写 |
 | createdAt | Date | 创建时间 |
 | updatedAt | Date | 更新时间 |
 
@@ -93,11 +100,12 @@
 
 建议顺序：
 
-1. 创建 `products`
-2. 创建 `settlement_records`
-3. 创建 `material_expenses`
-4. 创建 `logistics_expenses`
-5. 创建 `tech_service_expenses`
+1. 创建 `retired_user_ids` 并建立 `publicId` 唯一索引
+2. 创建 `products`
+3. 创建 `settlement_records`
+4. 创建 `material_expenses`
+5. 创建 `logistics_expenses`
+6. 创建 `tech_service_expenses`
 6. 创建 `other_expenses`
 6. 创建 `admin_operation_logs`
 7. 创建 `shop_channels`

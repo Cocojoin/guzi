@@ -13,7 +13,7 @@
           <view class="header-search-icon"></view>
           <input
             class="header-search-input"
-            placeholder="搜索昵称、账号、联系方式"
+            placeholder="搜索昵称、账号或ID"
             placeholder-class="header-search-placeholder"
             value="{{userListKeyword}}"
             bindinput="onKeywordInput"
@@ -90,15 +90,13 @@
         <view class="avatar-chip">{{item.initial}}</view>
         <view class="list-main">
           <view class="user-name-line"><view class="list-title">{{item.name}}</view><view class="{{item.badgeClass}}">{{item.badge}}</view></view>
-          <view wx:if="{{item.metaTop}}" class="list-subtitle">{{item.metaTop}}</view>
-          <view wx:if="{{item.metaBottom}}" class="list-subtitle">{{item.metaBottom}}</view>
         </view>
         <view class="list-chevron">›</view>
       </view>
       <view wx:if="{{!loadingUsers && usersLoaded && filteredUsers.length === 0}}" class="detail-card empty-state">
         <view class="empty-mark">空</view>
         <view class="empty-title">暂无匹配用户</view>
-        <view class="empty-sub">可尝试更换昵称、账号或筛选条件</view>
+        <view class="empty-sub">可尝试更换昵称、账号、ID或筛选条件</view>
       </view>
       <view wx:if="{{loadingUsers && usersLoaded}}" class="list-refresh-tip">刷新中…</view>
     </view>
@@ -135,7 +133,7 @@
             <view class="list-title">{{currentUser.nickname}}</view>
             <view class="status-pill {{currentUser.canConsign ? 'status-pill--consignment-user' : 'status-pill--normal'}}">{{currentUser.canConsign ? '寄售用户' : '普通用户'}}</view>
           </view>
-          <view class="list-subtitle">用户ID：{{currentUser.id}}</view>
+          <view class="list-subtitle">用户ID：{{currentUser.publicId || '-'}}</view>
           <view class="list-subtitle detail-time">注册时间：{{currentUser.registeredAtText || '-'}}</view>
           <view class="list-subtitle detail-time">最后登录：{{currentUser.lastLoginAtText || '暂无记录'}}</view>
         </view>
@@ -163,6 +161,16 @@
       <view wx:if="{{currentView === 'userDetail'}}" class="detail-card section-card account-actions">
         <view class="mini-title">账号管理</view>
         <view class="account-action" bindtap="resetPassword"><view class="account-icon account-icon--lock"><image src="/assets/user-icons/reset-password.svg" mode="aspectFit" /></view><view class="account-action-copy"><view>重置密码</view><text>重置用户密码，重置后需重新登录</text></view><text class="account-chevron">›</text></view>
+        <view class="account-action account-action--wechat" bindtap="startWechatUnbind">
+          <view class="account-icon account-icon--wechat">微</view>
+          <view class="account-action-copy">
+            <view>微信绑定</view>
+            <text wx:if="{{currentUser.isWechatBound && currentUser.hasPassword}}">已绑定微信</text>
+            <text wx:elif="{{currentUser.isWechatBound}}">已绑定微信 · 尚无其他登录方式</text>
+            <text wx:else>未绑定微信</text>
+          </view>
+          <text wx:if="{{currentUser.isWechatBound}}" class="wechat-unbind-action {{currentUser.hasPassword ? '' : 'wechat-unbind-action--disabled'}}">解除绑定</text>
+        </view>
         <view class="account-action account-action--danger" bindtap="deleteCurrentUser"><view class="account-icon account-icon--trash"><image src="/assets/user-icons/delete-account.svg" mode="aspectFit" /></view><view class="account-action-copy"><view>删除账号</view><text>永久删除用户账号，数据无法恢复</text></view><text class="account-chevron">›</text></view>
       </view>
 
@@ -482,17 +490,26 @@
 
     <!-- 确认弹窗 -->
     <view wx:if="{{showConfirmDialog}}" class="dialog-mask" bindtap="closeDialog">
-      <view class="dialog-box user-confirm-dialog {{dialogType === 'deleteUser' ? 'user-confirm-dialog--danger' : ''}}" catchtap="preventBubble">
+      <view class="dialog-box user-confirm-dialog {{dialogType === 'deleteUser' ? 'user-confirm-dialog--danger' : ''}} {{dialogType === 'unbindWechat' ? 'user-confirm-dialog--unbind' : ''}}" catchtap="preventBubble">
         <view class="dialog-close" bindtap="closeDialog">×</view>
         <view wx:if="{{dialogType === 'resetPassword'}}" class="dialog-title">{{dialogTitle}}</view>
         <view class="confirm-symbol">!</view>
         <view wx:if="{{dialogType !== 'resetPassword'}}" class="dialog-title">{{dialogTitle}}</view>
         <view class="dialog-text">{{dialogContent}}</view>
         <view wx:if="{{dialogType === 'resetPassword'}}" class="confirm-note">重置后，用户可使用默认密码 123456 登录</view>
+        <view wx:if="{{dialogType === 'unbindWechat'}}" class="unbind-user-summary">
+          <text>昵称：{{currentUser.nickname || '-'}}</text>
+          <text>用户 ID：{{currentUser.publicId || '-'}}</text>
+          <text>登录账号：{{currentUser.account || '-'}}</text>
+        </view>
+        <view wx:if="{{dialogType === 'unbindWechat'}}" class="unbind-reason-wrap">
+          <textarea value="{{unbindReason}}" bindinput="onUnbindReasonInput" maxlength="100" placeholder="请输入解除绑定原因" placeholder-class="unbind-placeholder"></textarea>
+          <view class="unbind-reason-meta"><text class="unbind-error">{{unbindReasonError}}</text><text>{{unbindReason.length}}/100</text></view>
+        </view>
         <view wx:if="{{dialogType === 'deleteUser'}}" class="delete-warning"><text>• 删除后，该账号将无法登录</text><text>• 该账号下的所有数据将被永久删除，无法恢复</text><text>• 此操作不可撤销，请谨慎确认</text></view>
         <view class="dialog-actions">
           <view class="tiny-btn" bindtap="closeDialog">{{dialogCancelText}}</view>
-          <view class="tiny-btn tiny-btn--primary {{dialogType === 'deleteUser' ? 'confirm-danger' : ''}}" bindtap="confirmDialog">{{dialogConfirmText}}</view>
+          <view class="tiny-btn tiny-btn--primary {{dialogType === 'deleteUser' ? 'confirm-danger' : ''}} {{dialogType === 'unbindWechat' && unbindSubmitting ? 'tiny-btn--disabled' : ''}}" bindtap="confirmDialog">{{unbindSubmitting && dialogType === 'unbindWechat' ? '解绑中...' : dialogConfirmText}}</view>
         </view>
       </view>
     </view>

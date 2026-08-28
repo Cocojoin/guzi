@@ -1,43 +1,10 @@
 const session = require("../../utils/session");
 
 Page({
-  data: {
-    adLoaded: false,
-    showAd: true,
-    skipCountdown: 5
-  },
-
   onLoad() {
-    this.fallbackTimer = setTimeout(() => {
-      console.error("启动广告等待超时");
+    this.routeTimer = setTimeout(() => {
       this.enterMiniProgram();
-    }, 3000);
-  },
-
-  adLoad() {
-    console.log("启动原生模板广告加载成功");
-    clearTimeout(this.fallbackTimer);
-    this.setData({ adLoaded: true, skipCountdown: 5 });
-    clearInterval(this.skipTimer);
-    this.skipTimer = setInterval(() => {
-      const skipCountdown = this.data.skipCountdown - 1;
-      if (skipCountdown <= 0) {
-        clearInterval(this.skipTimer);
-        this.enterMiniProgram();
-        return;
-      }
-      this.setData({ skipCountdown });
-    }, 1000);
-  },
-
-  adError(error) {
-    console.error("启动原生模板广告加载失败", error);
-    this.enterMiniProgram();
-  },
-
-  adClose() {
-    console.log("启动原生模板广告关闭");
-    this.enterMiniProgram();
+    }, 100);
   },
 
   enterMiniProgram() {
@@ -46,23 +13,18 @@ Page({
     }
 
     this.hasEnteredMiniProgram = true;
-    clearInterval(this.skipTimer);
-    clearTimeout(this.fallbackTimer);
+    clearTimeout(this.routeTimer);
     const currentSession = session.getSession();
     const targetUrl = currentSession
-      ? session.getHomePathByRole(currentSession.role)
-      : "/auth/pages/login/login";
+      ? (currentSession.profilePending
+        ? "/auth/pages/profile/profile?source=wechat"
+        : session.getHomePathByRole(currentSession.role))
+      : "/user/pages/goods/list/list";
 
-    this.setData({ showAd: false, adLoaded: false }, () => {
-      this.routeTimer = setTimeout(() => {
-        wx.reLaunch({ url: targetUrl });
-      }, 100);
-    });
+    wx.reLaunch({ url: targetUrl });
   },
 
   onUnload() {
-    clearInterval(this.skipTimer);
-    clearTimeout(this.fallbackTimer);
     clearTimeout(this.routeTimer);
   }
 });
