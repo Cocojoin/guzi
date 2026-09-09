@@ -1,6 +1,5 @@
 const PRODUCTS_COLLECTION = "products";
 const { appendSoldBatch, settleSoldBatches, settleSpecificSoldBatch } = require("./consignmentRate");
-const { retainIpGroupNames, normalizeIpName } = require("./ipGroupsRepository");
 const dataAccessService = require("./dataAccessService");
 
 const FULL_LIST_CACHE_TTL = 60 * 1000;
@@ -20,6 +19,8 @@ const PRODUCT_LIST_FIELDS = {
   totalQuantity: true,
   soldCount: true,
   settledCount: true,
+  // 商品管理列表需要依据售出批次与结算记录判定“已售出”，不能只靠可能滞后的库存汇总字段。
+  soldBatches: true,
   createdAt: true,
   updatedAt: true
 };
@@ -296,7 +297,6 @@ async function createProduct(payload) {
     _id: result && result._id
   };
   upsertCachedProducts([created]);
-  await retainIpGroupNames([record.ip]);
   return created;
 }
 
@@ -315,14 +315,6 @@ function buildUpdatedProduct(current, updater) {
       ...payload
     }
   };
-}
-
-async function syncIpGroupNames(previousItem, nextItem) {
-  const previousIp = normalizeIpName(previousItem && previousItem.ip);
-  const nextIp = normalizeIpName(nextItem && nextItem.ip);
-  if (previousIp || nextIp) {
-    await retainIpGroupNames([previousIp, nextIp]);
-  }
 }
 
 async function recordProductSale(id, quantity, rateFraction, overrides = {}) {
@@ -439,7 +431,6 @@ async function bulkRecordProductSales(sales, resolveRateFraction) {
   const nextProducts = syncPairs.map((item) => item.next);
   upsertCachedProducts(updated.length ? updated : nextProducts);
 
-  await Promise.all(syncPairs.map((item) => syncIpGroupNames(item.previous, item.next)));
   return updated.length ? updated : nextProducts;
 }
 
@@ -525,7 +516,6 @@ async function updateProduct(id, updater) {
   const updated = buildUpdatedProduct(current, updater);
   await dataAccessService.updateDocById(PRODUCTS_COLLECTION, current._id, updated.payload);
   upsertCachedProducts([updated.next]);
-  await syncIpGroupNames(current, updated.next);
   return updated.next;
 }
 
@@ -563,7 +553,6 @@ async function bulkUpdateProducts(items) {
   const result = await dataAccessService.bulkUpdateDocs(PRODUCTS_COLLECTION, updates);
   const nextProducts = syncPairs.map((item) => item.next);
   upsertCachedProducts(result.length ? result : nextProducts);
-  await Promise.all(syncPairs.map((item) => syncIpGroupNames(item.previous, item.next)));
   return result.length ? result : nextProducts;
 }
 

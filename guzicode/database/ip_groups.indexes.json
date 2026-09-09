@@ -1,0 +1,12 @@
+{
+  "collectionName": "ip_groups",
+  "indexes": [
+    {
+      "name": "uniq_ip_group_name",
+      "unique": true,
+      "fields": [
+        { "field": "name", "order": "asc" }
+      ]
+    }
+  ]
+}

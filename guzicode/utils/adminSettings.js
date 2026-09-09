@@ -334,7 +334,7 @@ function countTotalRecords(snapshot) {
 
 async function createBackupSnapshot() {
   const [users, products, settlementRecords, materialExpenses, logisticsExpenses, operationLogs] = await Promise.all([
-    usersRepository.listUsers(),
+    usersRepository.listUsers({ includeIncomplete: true }),
     fetchAllSafe(PRODUCTS_COLLECTION),
     fetchAllSafe(SETTLEMENT_RECORDS_COLLECTION),
     fetchAllSafe(MATERIAL_EXPENSES_COLLECTION),

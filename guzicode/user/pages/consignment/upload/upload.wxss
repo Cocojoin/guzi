@@ -298,6 +298,11 @@
   font-weight: 400;
 }
 
+.upload-page .picker-input { justify-content: space-between; }
+.upload-page .picker-input .field-input-text { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.upload-page .picker-arrow-btn { position: relative; width: 48rpx; height: 48rpx; flex: 0 0 48rpx; border-radius: 50%; background:#e8f4fd; }
+.upload-page .picker-arrow-btn::after { position:absolute;left:50%;top:50%;width:10rpx;height:10rpx;margin:-8rpx 0 0 -5rpx;border-right:3rpx solid #4a90d9;border-bottom:3rpx solid #4a90d9;content:"";transform:rotate(45deg); }
+
 /* ===== 下拉选择器 ===== */
 .upload-page .field-dropdown {
   min-height: 84rpx;

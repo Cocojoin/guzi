@@ -237,7 +237,10 @@ function canReadCollection(collectionName, requester, where = null) {
   if (collectionName === SETTLEMENT_RECORDS_COLLECTION) {
     return isAdmin(requester) || !!(where && String(where.userId || "").trim() === String(requester._id || "").trim());
   }
-  if (isExpenseCollection(collectionName) || collectionName === OPERATION_LOGS_COLLECTION || collectionName === IP_GROUPS_COLLECTION) {
+  if (collectionName === IP_GROUPS_COLLECTION) {
+    return canManageProducts(requester);
+  }
+  if (isExpenseCollection(collectionName) || collectionName === OPERATION_LOGS_COLLECTION) {
     return isAdmin(requester);
   }
   return false;

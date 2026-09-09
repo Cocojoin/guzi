@@ -50,18 +50,10 @@ async function fetchAllProducts() {
 }
 
 async function fetchCloudGroups() {
-  try {
-    return await dataAccessService.fetchAll(IP_GROUPS_COLLECTION, {
-      orderByField: "updatedAt",
-      orderByDirection: "desc"
-    });
-  } catch (error) {
-    const message = String((error && (error.errMsg || error.message)) || "");
-    if (!/does not exist|collection|permission/i.test(message)) {
-      console.warn("fetchCloudGroups fallback to local:", message);
-    }
-    return [];
-  }
+  return dataAccessService.fetchAll(IP_GROUPS_COLLECTION, {
+    orderByField: "updatedAt",
+    orderByDirection: "desc"
+  });
 }
 
 function buildManualGroupRecord(name, current = {}) {
@@ -83,6 +75,12 @@ async function listManualGroups() {
     .map((item) => buildManualGroupRecord(item.name || item.ip || "", item))
     .filter((item) => item.name);
 
+  const cloudNames = new Set(cloudGroups.map((item) => item.name));
+  const localOnlyGroups = localGroups.filter((item) => !cloudNames.has(item.name));
+  if (localOnlyGroups.length) {
+    await Promise.all(localOnlyGroups.map((item) => addCloudGroup(item)));
+  }
+
   const merged = new Map();
   localGroups.concat(cloudGroups).forEach((item) => {
     const key = item.name;
@@ -98,34 +96,26 @@ async function listManualGroups() {
 }
 
 async function addCloudGroup(record) {
-  try {
-    const list = await dataAccessService.fetchAll(IP_GROUPS_COLLECTION, {
-      where: { name: record.name }
+  const list = await dataAccessService.fetchAll(IP_GROUPS_COLLECTION, {
+    where: { name: record.name }
+  });
+  const current = list && list[0];
+  if (current && current._id) {
+    await dataAccessService.updateDocById(IP_GROUPS_COLLECTION, current._id, {
+      name: record.name,
+      updatedAt: record.updatedAt
     });
-    const current = list && list[0];
-    if (current && current._id) {
-      await dataAccessService.updateDocById(IP_GROUPS_COLLECTION, current._id, {
-        name: record.name,
-        updatedAt: record.updatedAt
-      });
-      return;
-    }
-    await dataAccessService.addDoc(IP_GROUPS_COLLECTION, record);
-  } catch (error) {
-    console.warn("addCloudGroup fallback to local:", error && (error.errMsg || error.message || error));
+    return;
   }
+  await dataAccessService.addDoc(IP_GROUPS_COLLECTION, record);
 }
 
 async function removeCloudGroup(name) {
-  try {
-    const rows = await dataAccessService.fetchAll(IP_GROUPS_COLLECTION, {
-      where: { name }
-    });
-    if (!rows.length) return;
-    await Promise.all(rows.map((item) => dataAccessService.removeDocById(IP_GROUPS_COLLECTION, item._id)));
-  } catch (error) {
-    console.warn("removeCloudGroup fallback to local:", error && (error.errMsg || error.message || error));
-  }
+  const rows = await dataAccessService.fetchAll(IP_GROUPS_COLLECTION, {
+    where: { name }
+  });
+  if (!rows.length) return;
+  await Promise.all(rows.map((item) => dataAccessService.removeDocById(IP_GROUPS_COLLECTION, item._id)));
 }
 
 async function retainIpGroupNames(names) {
@@ -226,6 +216,20 @@ async function listIpGroups() {
     tone: getTone(index),
     empty: item.goodsCount === 0
   }));
+}
+
+async function listSelectableIpGroups() {
+  const groups = await fetchCloudGroups();
+  return groups
+    .map((item) => normalizeIpName(item.name || item.ip || ""))
+    .filter(Boolean)
+    .filter((name, index, list) => list.indexOf(name) === index)
+    .sort((left, right) => left.localeCompare(right, "zh-Hans-CN"))
+    .map((name, index) => ({
+      name,
+      initials: getInitials(name),
+      tone: getTone(index)
+    }));
 }
 
 async function createIpGroup(name) {
@@ -362,6 +366,7 @@ module.exports = {
   getIpGroupDetail,
   listAssignableProducts,
   listIpGroups,
+  listSelectableIpGroups,
   normalizeIpName,
   removeProductsFromIp,
   retainIpGroupNames

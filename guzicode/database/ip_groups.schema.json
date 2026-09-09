@@ -1,0 +1,18 @@
+{
+  "bsonType": "object",
+  "required": ["name"],
+  "properties": {
+    "name": {
+      "bsonType": "string",
+      "description": "IP 名称，由管理员统一维护"
+    },
+    "createdAt": {
+      "bsonType": ["date", "string", "null"],
+      "description": "创建时间"
+    },
+    "updatedAt": {
+      "bsonType": ["date", "string", "null"],
+      "description": "最后更新时间"
+    }
+  }
+}

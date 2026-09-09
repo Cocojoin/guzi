@@ -1,8 +1,5 @@
-<view class="auth-shell">
-  <view class="auth-status"></view>
-
+<view class="auth-shell auth-shell--login">
   <view class="auth-content">
-    <!-- 装饰元素 -->
     <view class="decor">
       <view class="decor-star" style="left: 60rpx; top: 192rpx;"></view>
       <view class="decor-dot" style="right: 76rpx; top: 176rpx;"></view>
@@ -23,6 +20,7 @@
         <view class="form-item">
           <text class="form-label">账号</text>
           <view class="form-field {{errors.account ? 'form-field--error' : ''}}">
+            <view class="input-icon input-icon--user"><view></view></view>
             <input
               class="field-input"
               name="account"
@@ -39,6 +37,7 @@
         <view class="form-item">
           <text class="form-label">密码</text>
           <view class="form-field {{errors.password ? 'form-field--error' : ''}}">
+            <view class="input-icon input-icon--lock"><view></view></view>
             <input
               class="field-input"
               name="password"
@@ -64,13 +63,17 @@
           登录
         </button>
 
-        <view class="link-line">
-          <text class="link-muted">没有账号？</text>
-          <text class="link-text" bindtap="goRegister">去注册</text>
+        <view class="other-login-title"><text></text><view>其他方式登录</view><text></text></view>
+        <view class="wechat-login-shortcut" bindtap="goWechatLogin">
+          <view class="wechat-logo"><view class="wechat-logo-bubble wechat-logo-bubble--back"></view><view class="wechat-logo-bubble wechat-logo-bubble--front"></view></view>
         </view>
-
-        <view class="guest-link" bindtap="continueAsGuest">暂不登录，先逛逛</view>
       </form>
+    </view>
+
+    <view class="guest-card" bindtap="continueAsGuest">
+      <view class="guest-spark">✦<text>✦</text></view>
+      <view class="guest-copy"><view>先逛逛再说吧</view><text>不登录也可以浏览商品和内容哦</text></view>
+      <view class="guest-arrow"></view>
     </view>
   </view>
 </view>

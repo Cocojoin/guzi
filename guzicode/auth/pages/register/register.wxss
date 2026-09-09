@@ -2,7 +2,8 @@
 
 .auth-shell {
   min-height: 100vh;
-  padding-top: calc(200rpx + env(safe-area-inset-top));
+  /* 80rpx 在 375px 设计宽度下为 40px，注册内容整体上移。 */
+  padding-top: calc(120rpx + env(safe-area-inset-top));
   padding-right: 32rpx;
   padding-bottom: 48rpx;
   padding-left: 32rpx;

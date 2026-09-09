@@ -1,6 +1,8 @@
 const productsRepository = require("../../../../utils/productsRepository");
 const usersRepository = require("../../../../utils/usersRepository");
-const { buildProductCard } = require("../../../../utils/productPresentation");
+const { buildProductCard, getStatusMeta } = require("../../../../utils/productPresentation");
+const { reconcileDatabaseInventory } = require("../../../../utils/settlementPresentation");
+const dataAccessService = require("../../../../utils/dataAccessService");
 const { navigateAdminRoot } = require("../../../../utils/adminNavigation");
 const { addOperationLog, formatFailureContext } = require("../../../../utils/adminSettings");
 const session = require("../../../../utils/session");
@@ -15,6 +17,7 @@ const STATUS_OPTIONS = [
 ];
 
 const LIST_PAGE_SIZE = 30;
+const SETTLEMENT_RECORDS_COLLECTION = "settlement_records";
 
 function persistBase64Image(source, cacheKey) {
   const matched = String(source || "").match(/^data:image\/([a-zA-Z0-9+.-]+);base64,(.+)$/);
@@ -83,14 +86,21 @@ function sortOptionValues(values) {
     .sort((left, right) => String(left).localeCompare(String(right), "zh-Hans-CN"));
 }
 
-function buildDisplayProducts(productItems, consignmentUsers) {
+function buildDisplayProducts(productItems, consignmentUsers, settlementRecords = []) {
   return sortProducts(productItems.map((item) => {
     const displayOwner = resolveOwnerName(item, consignmentUsers);
+    const inventory = reconcileDatabaseInventory(item, settlementRecords);
     const card = buildProductCard({
       ...item,
       owner: displayOwner,
-      ownerRaw: item.owner || ""
+      ownerRaw: item.owner || "",
+      soldCount: inventory.soldCount,
+      settledCount: inventory.settledCount
     });
+    // “已售出”是待结算入口：只要该商品仍有待结算售出数量，就应出现在此处。
+    // 不能等到商品全部卖完才显示，否则部分售出的商品会遗漏。
+    const displayStatus = inventory.soldCount > 0 ? "sold" : card.displayStatus;
+    const statusMeta = getStatusMeta(displayStatus);
     const rawCoverImage = String(card.coverImage || "");
     const coverImage = rawCoverImage.indexOf("data:image/") === 0 && rawCoverImage.length > 120 * 1024
       ? ""
@@ -111,9 +121,9 @@ function buildDisplayProducts(productItems, consignmentUsers) {
       quality: card.quality || "clean",
       qualityLabel: card.qualityLabel,
       priceText: card.priceText,
-      displayStatus: card.displayStatus,
-      statusLabel: card.statusLabel,
-      statusClassName: card.statusClassName,
+      displayStatus,
+      statusLabel: statusMeta.label,
+      statusClassName: statusMeta.className,
       remainingCount: card.remainingCount,
       coverImage,
       createdAt: card.createdAt || "",
@@ -197,14 +207,15 @@ Page({
   async loadProducts() {
     this.setData({ loading: true, loadError: "" });
     try {
-      const [consignmentUsers, productItems] = await Promise.all([
+      const [consignmentUsers, productItems, settlementRecords] = await Promise.all([
         usersRepository.listConsignmentUsers().catch((error) => {
           console.warn("consignment users load failed; products will still render", error);
           return [];
         }),
-        productsRepository.getProductListProducts()
+        productsRepository.getProductListProducts(),
+        dataAccessService.fetchAll(SETTLEMENT_RECORDS_COLLECTION)
       ]);
-      const rawProducts = buildDisplayProducts(productItems, consignmentUsers);
+      const rawProducts = buildDisplayProducts(productItems, consignmentUsers, settlementRecords);
       const selectedOwner = this.data.ownerOptions[this.data.ownerIndex] || "全部用户";
       const selectedRole = this.data.roleOptions[this.data.roleIndex] || "全部角色";
       const selectedIp = this.data.ipOptions[this.data.ipIndex] || "全部 IP";

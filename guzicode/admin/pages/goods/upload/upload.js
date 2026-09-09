@@ -3,7 +3,7 @@ const usersRepository = require("../../../../utils/usersRepository");
 const { ensureCloudImages } = require("../../../../utils/cloudFile");
 const { addOperationLog, formatFailureContext } = require("../../../../utils/adminSettings");
 const { debounce } = require("../../../../utils/debounce");
-const { normalizeIpName } = require("../../../../utils/ipGroupsRepository");
+const { listIpGroups } = require("../../../../utils/ipGroupsRepository");
 
 const TYPE_OPTIONS = ["小卡", "吧唧", "镭射票", "自定义"];
 const RECENT_OWNER_STORAGE_KEY = "admin_goods_upload_recent_owners";
@@ -41,6 +41,11 @@ Page({
     ownerSearchKeyword: "",
     ownerPopupVisible: false,
     pendingSelectedOwner: "",
+    ipOptionList: [],
+    filteredIpOptions: [],
+    ipSearchKeyword: "",
+    ipPopupVisible: false,
+    pendingSelectedIp: "",
     typeOptions: TYPE_OPTIONS,
     submitting: false
   },
@@ -53,10 +58,11 @@ Page({
 
   async onShow() {
     try {
-      const [consignmentUsers, allProducts, nextId] = await Promise.all([
+      const [consignmentUsers, allProducts, nextId, ipGroups] = await Promise.all([
         usersRepository.listConsignmentUsers(),
         productsRepository.getAllProducts(),
-        productsRepository.buildNewProductId()
+        productsRepository.buildNewProductId(),
+        listIpGroups()
       ]);
       const ownerStatsMap = this.buildOwnerStatsMap(allProducts);
       const ownerOptionList = [];
@@ -76,12 +82,19 @@ Page({
         });
       });
       const ownerOptions = ownerOptionList.map((item) => item.nickname);
+      const ipOptionList = (ipGroups || []).map((item) => ({
+        name: item.name,
+        initials: item.initials,
+        goodsCount: Number(item.goodsCount || 0)
+      }));
       this.setData({
         ownerOptions,
         ownerOptionList,
         filteredOwnerOptions: ownerOptionList,
         recentOwnerOptions: this.buildRecentOwnerOptions(ownerOptionList),
         ownerUserMap,
+        ipOptionList,
+        filteredIpOptions: ipOptionList,
         "form.id": nextId
       });
       this.markInitialSnapshot();
@@ -265,6 +278,58 @@ Page({
       pendingSelectedOwner: ""
     });
     this.updateRecentOwners(ownerUserId);
+  },
+
+  openIpPopup() {
+    this.setData({
+      ipPopupVisible: true,
+      ipSearchKeyword: "",
+      filteredIpOptions: this.data.ipOptionList,
+      pendingSelectedIp: this.data.form.ip || ""
+    });
+  },
+
+  closeIpPopup() {
+    this.setData({
+      ipPopupVisible: false,
+      ipSearchKeyword: "",
+      filteredIpOptions: this.data.ipOptionList,
+      pendingSelectedIp: ""
+    });
+  },
+
+  onIpSearchInput(event) {
+    const keyword = String(event.detail.value || "").trim().toLowerCase();
+    this.setData({
+      ipSearchKeyword: keyword,
+      filteredIpOptions: keyword
+        ? this.data.ipOptionList.filter((item) => item.name.toLowerCase().includes(keyword))
+        : this.data.ipOptionList
+    });
+  },
+
+  selectIpCandidate(event) {
+    this.setData({ pendingSelectedIp: String(event.currentTarget.dataset.ip || "").trim() });
+  },
+
+  confirmIpSelection() {
+    const ip = String(this.data.pendingSelectedIp || "").trim();
+    if (!ip) return wx.showToast({ title: "请选择 IP", icon: "none" });
+    if (!this.data.ipOptionList.some((item) => item.name === ip)) {
+      return wx.showToast({ title: "IP 已不存在，请刷新后重试", icon: "none" });
+    }
+    this.setData({
+      "form.ip": ip,
+      "errors.ip": "",
+      ipPopupVisible: false,
+      ipSearchKeyword: "",
+      filteredIpOptions: this.data.ipOptionList,
+      pendingSelectedIp: ""
+    });
+  },
+
+  goIpManagement() {
+    wx.navigateTo({ url: "/admin/pages/settings/ip-groups/ip-groups" });
   },
 
   toggleDropdown(event) {
@@ -469,9 +534,9 @@ Page({
 
     // IP
     if (!form.ip) {
-      errors.ip = "请填写 IP";
-    } else if (form.ip.length > 30) {
-      errors.ip = "IP 字数不能超过 30 个";
+      errors.ip = "请选择 IP";
+    } else if (!this.data.ipOptionList.some((item) => item.name === form.ip)) {
+      errors.ip = "请选择有效 IP";
     }
 
     // 系列
@@ -558,15 +623,6 @@ Page({
         type: "商品",
         note: `${form.owner} · ${form.role} · ${form.series}`
       });
-      if (normalizeIpName(form.ip)) {
-        await addOperationLog({
-          title: "新增商品自动创建 IP",
-          target: normalizeIpName(form.ip),
-          type: "IP管理",
-          note: `商品 ${savedProductId} 新增并归入该 IP`
-        });
-      }
-
       wx.showToast({
         title: "上传成功",
         icon: "success"

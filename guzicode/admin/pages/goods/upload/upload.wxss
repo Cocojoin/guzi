@@ -330,6 +330,15 @@
   justify-content: space-between;
 }
 
+.upload-page .picker-input > .field-input-text {
+  width: auto;
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .upload-page .owner-picker-content {
   flex: 1;
   min-width: 0;

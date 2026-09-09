@@ -16,7 +16,6 @@
           </view>
         </view>
         <view wx:if="{{isGuest}}" class="login-btn" bindtap="goLogin">登录</view>
-        <view wx:else class="profile-arrow">›</view>
       </view>
       <view wx:if="{{isGuest}}" class="guest-tip">🔒　登录后可查看寄售记录、结算信息和账号设置</view>
     </view>

@@ -11,6 +11,7 @@
 - `products.schema.json` / `settlement_records.schema.json`：商品和结算记录字段设计
 - `material_expenses.schema.json` / `logistics_expenses.schema.json` / `tech_service_expenses.schema.json` / `other_expenses.schema.json`：统计页支出集合字段设计
 - `admin_operation_logs.schema.json`：管理端操作日志字段设计
+- `ip_groups.schema.json` / `ip_groups.indexes.json`：IP 权威列表及 IP 名称唯一索引
 - `shop_channels.schema.json`：管理端店铺配置与客服模块配置
 - `shop_channels.init.import.json`：`shop_channels` 的微信导入用 JSON Lines 文件
 - `*.init.json`：对应集合的初始化占位配置
@@ -31,6 +32,7 @@
 | `tech_service_expenses` | 技术服务支出 |
 | `other_expenses` | 其他支出 |
 | `admin_operation_logs` | 管理端操作日志 |
+| `ip_groups` | 管理端维护的 IP 权威列表，供两端上传页选择 |
 | `shop_channels` | 购买店铺配置、客服模块开关 |
 
 ## 3. 在微信开发者工具中创建 `users` 表
@@ -108,7 +110,8 @@
 6. 创建 `tech_service_expenses`
 6. 创建 `other_expenses`
 6. 创建 `admin_operation_logs`
-7. 创建 `shop_channels`
+7. 创建 `ip_groups` 并按 `ip_groups.indexes.json` 建立 `name` 唯一索引
+8. 创建 `shop_channels`
 
 如果你现在只想先解决统计页报错，最少先建：
 

@@ -573,6 +573,7 @@ async function handleListConsignmentUsers({ adminSessionToken } = {}) {
 
   return ok({
     users: rows
+      .filter((item) => item.profileCompleted !== false)
       .map((item) => sanitizeUser(item, { includeProfile: true }))
       .map((item) => ({
         ...item,
@@ -582,7 +583,7 @@ async function handleListConsignmentUsers({ adminSessionToken } = {}) {
   });
 }
 
-async function handleListUsers({ includePassword, adminSessionToken } = {}) {
+async function handleListUsers({ includePassword, includeIncomplete, adminSessionToken } = {}) {
   const admin = await requireAdmin(adminSessionToken);
   if (admin && admin.ok === false) {
     return admin;
@@ -593,6 +594,7 @@ async function handleListUsers({ includePassword, adminSessionToken } = {}) {
   return ok({
     users: rowsWithPublicId
       .filter((item) => item.role !== "admin")
+      .filter((item) => includeIncomplete === true || item.profileCompleted !== false)
       .map((item) => sanitizeUser(item, {
         includeProfile: true,
         includePassword: includePassword === true

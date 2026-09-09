@@ -171,6 +171,18 @@ Page({
     });
   },
 
+  goWechatLogin() {
+    if (this.data.submitting) return;
+    const pages = getCurrentPages();
+    if (pages.length > 1) {
+      wx.navigateBack({ delta: 1 });
+      return;
+    }
+    wx.reLaunch({
+      url: withAuthRedirect("/auth/pages/entry/entry", this.data.redirectUrl)
+    });
+  },
+
   continueAsGuest() {
     if (this.data.submitting) {
       return;

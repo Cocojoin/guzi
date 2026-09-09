@@ -92,12 +92,40 @@
         </view>
       </view>
 
+      <view wx:if="{{ipPopupVisible}}" class="selection-popup">
+        <view class="selection-popup-mask" bindtap="closeIpPopup"></view>
+        <view class="selection-popup-sheet">
+          <view class="selection-popup-handle"></view>
+          <view class="selection-popup-header">
+            <view class="selection-popup-action" bindtap="closeIpPopup">取消</view>
+            <view class="selection-popup-title">选择 IP</view>
+            <view class="selection-popup-action selection-popup-action--confirm" bindtap="confirmIpSelection">确定</view>
+          </view>
+          <view class="selection-search-box"><input value="{{ipSearchKeyword}}" placeholder="搜索 IP 名称" placeholder-class="placeholder" bindinput="onIpSearchInput" /></view>
+          <scroll-view class="selection-popup-scroll" scroll-y="true">
+            <view class="selection-section-title">{{ipSearchKeyword ? '搜索结果' : '全部 IP'}}</view>
+            <block wx:if="{{filteredIpOptions.length}}">
+              <view wx:for="{{filteredIpOptions}}" wx:key="name" class="selection-option {{pendingSelectedIp === item.name ? 'selection-option--active' : ''}}" data-ip="{{item.name}}" bindtap="selectIpCandidate">
+                <view class="selection-option-avatar">{{item.initials}}</view>
+                <view class="selection-option-main"><view>{{item.name}}</view><text>{{item.goodsCount}} 件商品</text></view>
+                <view class="selection-option-check {{pendingSelectedIp === item.name ? 'selection-option-check--active' : ''}}"></view>
+              </view>
+            </block>
+            <view wx:else class="selection-empty">
+              <view>{{ipSearchKeyword ? '未找到匹配的 IP' : '暂无可选 IP'}}</view>
+              <button class="selection-empty-action" bindtap="goIpManagement">前往 IP 管理添加</button>
+            </view>
+          </scroll-view>
+        </view>
+      </view>
+
       <!-- IP + 角色 并排 -->
       <view class="field-row">
         <view class="field-col">
           <view class="card-label">IP <text class="required">*</text></view>
-          <view class="field-input">
-            <input class="field-input-text" placeholder="IP 名称" placeholder-class="placeholder" maxlength="30" value="{{form.ip}}" bindinput="onFieldInput" data-field="ip" />
+          <view class="field-input picker-input" bindtap="openIpPopup">
+            <text class="field-input-text {{form.ip ? '' : 'placeholder'}}">{{form.ip || '请选择 IP'}}</text>
+            <view class="picker-arrow-btn"></view>
           </view>
           <view wx:if="{{errors.ip}}" class="error-inline">{{errors.ip}}</view>
         </view>

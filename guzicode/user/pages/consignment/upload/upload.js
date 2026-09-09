@@ -2,6 +2,7 @@ const session = require("../../../../utils/session");
 const productsRepository = require("../../../../utils/productsRepository");
 const { ensureCloudImages } = require("../../../../utils/cloudFile");
 const { debounce } = require("../../../../utils/debounce");
+const { listSelectableIpGroups } = require("../../../../utils/ipGroupsRepository");
 
 const TYPE_OPTIONS = ["小卡", "吧唧", "镭射票", "自定义"];
 const PRODUCT_SAVE_MAX_RETRIES = 2;
@@ -29,6 +30,11 @@ Page({
     errors: {},
     draggingPhotoIndex: -1,
     activeDropdown: "",
+    ipOptionList: [],
+    filteredIpOptions: [],
+    ipSearchKeyword: "",
+    ipPopupVisible: false,
+    pendingSelectedIp: "",
     typeOptions: TYPE_OPTIONS,
     submitting: false
   },
@@ -43,11 +49,27 @@ Page({
   },
 
   async onShow() {
+    await this.loadIpOptions();
     if (this.data.id && !this.data.form.role) {
       await this.loadProduct(this.data.id);
     }
     if (!this.initialSnapshot) {
       this.markInitialSnapshot();
+    }
+  },
+
+  async loadIpOptions() {
+    try {
+      const ipOptionList = await listSelectableIpGroups();
+      this.setData({ ipOptionList, filteredIpOptions: ipOptionList });
+    } catch (error) {
+      this.setData({ ipOptionList: [], filteredIpOptions: [] });
+      const message = error && error.code === "COLLECTION_NOT_FOUND"
+        ? "请先创建 IP 数据集合"
+        : error && error.code === "FORBIDDEN"
+          ? "请部署最新数据服务"
+          : "IP 列表加载失败";
+      wx.showToast({ title: message, icon: "none" });
     }
   },
 
@@ -122,6 +144,54 @@ Page({
     this.setData({
       [`form.${field}`]: event.detail.value,
       [`errors.${field}`]: ""
+    });
+  },
+
+  openIpPopup() {
+    this.setData({
+      ipPopupVisible: true,
+      ipSearchKeyword: "",
+      filteredIpOptions: this.data.ipOptionList,
+      pendingSelectedIp: this.data.form.ip || ""
+    });
+  },
+
+  closeIpPopup() {
+    this.setData({
+      ipPopupVisible: false,
+      ipSearchKeyword: "",
+      filteredIpOptions: this.data.ipOptionList,
+      pendingSelectedIp: ""
+    });
+  },
+
+  onIpSearchInput(event) {
+    const keyword = String(event.detail.value || "").trim().toLowerCase();
+    this.setData({
+      ipSearchKeyword: keyword,
+      filteredIpOptions: keyword
+        ? this.data.ipOptionList.filter((item) => item.name.toLowerCase().includes(keyword))
+        : this.data.ipOptionList
+    });
+  },
+
+  selectIpCandidate(event) {
+    this.setData({ pendingSelectedIp: String(event.currentTarget.dataset.ip || "").trim() });
+  },
+
+  confirmIpSelection() {
+    const ip = String(this.data.pendingSelectedIp || "").trim();
+    if (!ip) return wx.showToast({ title: "请选择 IP", icon: "none" });
+    if (!this.data.ipOptionList.some((item) => item.name === ip)) {
+      return wx.showToast({ title: "IP 已不存在，请刷新后重试", icon: "none" });
+    }
+    this.setData({
+      "form.ip": ip,
+      "errors.ip": "",
+      ipPopupVisible: false,
+      ipSearchKeyword: "",
+      filteredIpOptions: this.data.ipOptionList,
+      pendingSelectedIp: ""
     });
   },
 
@@ -317,9 +387,9 @@ Page({
 
     // IP
     if (!form.ip) {
-      errors.ip = "请填写 IP";
-    } else if (form.ip.length > 30) {
-      errors.ip = "IP 字数不能超过 30 个";
+      errors.ip = "请选择 IP";
+    } else if (!this.data.ipOptionList.some((item) => item.name === form.ip)) {
+      errors.ip = "请选择有效 IP";
     }
 
     // 系列

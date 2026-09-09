@@ -221,3 +221,47 @@
   border-radius: 8rpx;
   box-sizing: border-box;
 }
+
+/* 微信登录入口视觉稿校准 */
+.entry-shell {
+  padding-top: calc(88rpx + env(safe-area-inset-top));
+}
+
+.entry-content {
+  transform: translateY(100px);
+}
+
+.entry-actions {
+  width: 560rpx;
+}
+
+.entry-guest-link {
+  position: relative;
+  width: max-content;
+  margin-right: auto;
+  margin-left: auto;
+  color: #687d99;
+  text-decoration: none;
+}
+
+.entry-guest-link::after {
+  position: absolute;
+  right: 10rpx;
+  bottom: 8rpx;
+  left: 10rpx;
+  height: 3rpx;
+  border-radius: 999rpx;
+  background: linear-gradient(90deg, transparent, #9c8ce8 18%, #9c8ce8 82%, transparent);
+  content: "";
+}
+
+@media (max-height: 700px) {
+  .entry-shell { padding-top: calc(54rpx + env(safe-area-inset-top)); }
+  .brand-mark { width: 116rpx; height: 116rpx; }
+  .brand-title { margin-top: 20rpx; }
+  .brand-subtitle { margin-top: 12rpx; }
+  .entry-illustration { height: 350rpx; margin-top: 16rpx; }
+  .entry-actions { margin-top: 8rpx; }
+  .entry-button { height: 84rpx; line-height: 84rpx; }
+  .entry-button--account { margin-top: 18rpx; }
+}

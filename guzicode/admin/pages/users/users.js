@@ -4,7 +4,7 @@ const { addOperationLog, formatFailureContext } = require("../../../utils/adminS
 const { navigateAdminRoot } = require("../../../utils/adminNavigation");
 const { debounce } = require("../../../utils/debounce");
 const { getUserRateFraction, normalizeRateFraction } = require("../../../utils/consignmentRate");
-const { buildDatabasePendingSettlementItems } = require("../../../utils/settlementPresentation");
+const { buildDatabasePendingSettlementItems, reconcileDatabaseInventory } = require("../../../utils/settlementPresentation");
 const { getInventoryCounts } = require("../../../utils/productPresentation");
 const { ensureCloudImages } = require("../../../utils/cloudFile");
 const dataAccessService = require("../../../utils/dataAccessService");
@@ -691,7 +691,14 @@ Page({
       const matched = products.filter((p) => productBelongsToUser(p, user));
       const userSettlementRecords = settlementRecords.filter((record) => String(record.userId || "") === String(user.id || ""));
       const goodsCount = matched.reduce((s, p) => s + Number(p.totalQuantity || 0), 0);
-      const pendingSettlementCount = matched.reduce((s, p) => s + getInventoryCounts(p).soldCount, 0);
+      // 与统计页和待结算明细共用同一回算逻辑。不能直接读取 soldCount：
+      // 历史结算记录可能已提交但商品库存字段尚未同步，直接读取会把已结算商品再次算作待结算。
+      const pendingItems = matched.flatMap((product) => buildDatabasePendingSettlementItems(
+        product,
+        settlementRecords,
+        getUserRateFraction(user)
+      ));
+      const pendingSettlementCount = pendingItems.reduce((sum, item) => sum + Number(item.soldQty || 0), 0);
       const settledGoodsCount = userSettlementRecords.reduce((sum, record) => sum + Number(record.items || 0), 0);
       const soldCount = pendingSettlementCount + settledGoodsCount;
       const settledCount = userSettlementRecords.length;
@@ -703,10 +710,7 @@ Page({
       const settledGross = userSettlementRecords.reduce((sum, record) => sum + Number(record.gross || 0), 0);
       const settledCommission = userSettlementRecords.reduce((sum, record) => sum + Number(record.commission || 0), 0);
       const settledPayable = userSettlementRecords.reduce((sum, record) => sum + Number(record.payable || 0), 0);
-      const pendingAmount = matched.reduce((sum, product) => {
-        const pendingQuantity = getInventoryCounts(product).soldCount;
-        return sum + calcPayableAmount(product.price, pendingQuantity, getUserRateFraction(user));
-      }, 0);
+      const pendingAmount = pendingItems.reduce((sum, item) => sum + Number(item.payableAmount || 0), 0);
       const now = new Date();
       const currentMonthSales = userSettlementRecords.reduce((sum, record) => {
         const date = new Date(record.createdAt || record.date || 0);
@@ -1133,12 +1137,12 @@ Page({
     this.openUserDetailById(userId);
   },
 
-  getGoodsStatusMeta(product) {
-    const { totalQuantity: total, soldCount: sold, settledCount: settled, remainingCount: remaining } = getInventoryCounts(product);
-    if (remaining <= 0 && total > 0) {
-      return sold > 0
-        ? { key: "sold", label: "已售出", className: "goods-status-pill--sold" }
-        : { key: "settled", label: "已结算", className: "goods-status-pill--settled" };
+  getGoodsStatusMeta(product, inventory = getInventoryCounts(product)) {
+    const { totalQuantity: total, soldCount: sold, settledCount: settled, remainingCount: remaining } = inventory;
+    // 此标签是待结算商品入口。部分售出时仍可能有可售库存，但不能因此从“已售出”中漏掉。
+    if (sold > 0) return { key: "sold", label: "已售出", className: "goods-status-pill--sold" };
+    if (remaining <= 0 && total > 0 && settled > 0) {
+      return { key: "settled", label: "已结算", className: "goods-status-pill--settled" };
     }
     if (product.status === "up" || product.status === "down") {
       return product.status === "up"
@@ -1151,7 +1155,11 @@ Page({
   async loadUserGoodsForCurrentUser() {
     const user = this.data.currentUser;
     if (!user) return;
-    const products = (await productsRepository.getAllProducts()).filter((p) => productBelongsToUser(p, user));
+    const [allProducts, settlementRecords] = await Promise.all([
+      productsRepository.getAllProducts({ forceRefresh: true }),
+      this.fetchAll(SETTLEMENT_RECORDS_COLLECTION)
+    ]);
+    const products = allProducts.filter((p) => productBelongsToUser(p, user));
     // 按 _id 去重，避免重复显示
     const uniqueProductsMap = new Map();
     products.forEach(p => {
@@ -1162,8 +1170,9 @@ Page({
     const uniqueProducts = Array.from(uniqueProductsMap.values());
     
     const userGoodsItems = uniqueProducts.map((p) => {
-      const statusMeta = this.getGoodsStatusMeta(p);
-      const { totalQuantity, remainingCount: remainQuantity } = getInventoryCounts(p);
+      const inventory = reconcileDatabaseInventory(p, settlementRecords);
+      const statusMeta = this.getGoodsStatusMeta(p, inventory);
+      const { totalQuantity, remainingCount: remainQuantity } = inventory;
       const coverImage = Array.isArray(p.images) ? (p.images[0] || "") : "";
       
       return {
@@ -1174,6 +1183,8 @@ Page({
         ip: p.ip || "-",
         totalQuantity,
         remainQuantity: remainQuantity > 0 ? remainQuantity : 0,
+        pendingSoldQuantity: inventory.soldCount,
+        settledQuantity: inventory.settledCount,
         type: p.customType || p.type || "-",
         series: p.series || "-",
         price: Number(p.price || 0),
@@ -1182,17 +1193,26 @@ Page({
         statusLabel: statusMeta.label,
         statusClass: statusMeta.className,
         statusKey: statusMeta.key || p.status,
+        statusKeys: [
+          p.status === "up" && remainQuantity > 0 ? "up" : "",
+          p.status === "down" && remainQuantity > 0 ? "down" : "",
+          inventory.soldCount > 0 ? "sold" : "",
+          inventory.settledCount > 0 ? "settled" : ""
+        ].filter(Boolean),
+        canDown: p.status === "up" && remainQuantity > 0,
+        hasSaleHistory: inventory.soldCount > 0 || inventory.settledCount > 0,
         coverImage,
         status: p.status
       };
     });
     const uniqueValues = (items) => Array.from(new Set(items.filter((item) => item && item !== "-")));
     const userGoodsCounts = {
-      all: userGoodsItems.length,
-      up: userGoodsItems.filter((item) => item.statusKey === "up").length,
-      sold: userGoodsItems.filter((item) => item.statusKey === "sold").length,
-      settled: userGoodsItems.filter((item) => item.statusKey === "settled").length,
-      down: userGoodsItems.filter((item) => item.statusKey === "down").length
+      // 用户详情按库存“件数”展示，管理页 Tab 必须使用同一口径，不能按商品文档行数统计。
+      all: userGoodsItems.reduce((sum, item) => sum + item.totalQuantity, 0),
+      up: userGoodsItems.reduce((sum, item) => sum + (item.statusKeys.includes("up") ? item.remainQuantity : 0), 0),
+      sold: userGoodsItems.reduce((sum, item) => sum + item.pendingSoldQuantity, 0),
+      settled: userGoodsItems.reduce((sum, item) => sum + item.settledQuantity, 0),
+      down: userGoodsItems.reduce((sum, item) => sum + (item.statusKeys.includes("down") ? item.remainQuantity : 0), 0)
     };
     this.setData({
       userGoodsItems,
@@ -1200,7 +1220,7 @@ Page({
       userGoodsRoleOptions: ["角色", ...uniqueValues(userGoodsItems.map((item) => item.role))],
       userGoodsTypeOptions: ["类型", ...uniqueValues(userGoodsItems.map((item) => item.type))],
       userGoodsIpOptions: ["全部 IP", ...uniqueValues(userGoodsItems.map((item) => item.ip))],
-      viewSubtitle: `${userGoodsItems.length} 件`
+      viewSubtitle: `${userGoodsCounts.all} 件`
     });
     this.applyUserGoodsFilter();
   },
@@ -3226,7 +3246,7 @@ Page({
   async handleUserGoodsBatchDown() {
     const selected = (this.data.userGoodsItems || []).filter((item) => this.data.selectedGoodsIds.includes(String(item.id)));
     if (!selected.length) return wx.showToast({ title: "请先选择商品", icon: "none" });
-    if (selected.some((item) => item.statusKey !== "up")) return wx.showToast({ title: "只能下架已上架商品", icon: "none" });
+    if (selected.some((item) => !item.canDown)) return wx.showToast({ title: "只能下架有可售库存的已上架商品", icon: "none" });
     wx.showModal({
       title: "确认下架",
       content: `确认下架已选择的 ${selected.length} 项商品吗？`,
@@ -3248,7 +3268,7 @@ Page({
   async handleUserGoodsBatchDelete() {
     const selected = (this.data.userGoodsItems || []).filter((item) => this.data.selectedGoodsIds.includes(String(item.id)));
     if (!selected.length) return wx.showToast({ title: "请先选择商品", icon: "none" });
-    if (selected.some((item) => ["sold", "settled"].includes(item.statusKey))) return wx.showToast({ title: "已出售或已结算商品不可删除", icon: "none" });
+    if (selected.some((item) => item.hasSaleHistory)) return wx.showToast({ title: "已出售或已结算商品不可删除", icon: "none" });
     wx.showModal({
       title: "确认删除",
       content: `删除后无法恢复，确认删除已选择的 ${selected.length} 项商品吗？`,
@@ -3277,17 +3297,17 @@ Page({
     let filteredUserGoodsItems = userGoodsItems;
     
     if (userGoodsStatusIndex === 1) {
-      filteredUserGoodsItems = userGoodsItems.filter((item) => item.statusKey === "up");
+      filteredUserGoodsItems = userGoodsItems.filter((item) => item.statusKeys.includes("up"));
     } else if (userGoodsStatusIndex === 2) {
-      filteredUserGoodsItems = userGoodsItems.filter((item) => item.statusKey === "down");
+      filteredUserGoodsItems = userGoodsItems.filter((item) => item.statusKeys.includes("down"));
     } else if (userGoodsStatusIndex === 3) {
-      filteredUserGoodsItems = userGoodsItems.filter((item) => item.statusKey === "sold");
+      filteredUserGoodsItems = userGoodsItems.filter((item) => item.statusKeys.includes("sold"));
     } else if (userGoodsStatusIndex === 4) {
-      filteredUserGoodsItems = userGoodsItems.filter((item) => item.statusKey === "settled");
+      filteredUserGoodsItems = userGoodsItems.filter((item) => item.statusKeys.includes("settled"));
     }
 
     if (userGoodsTab && userGoodsTab !== "all") {
-      filteredUserGoodsItems = filteredUserGoodsItems.filter((item) => item.statusKey === userGoodsTab);
+      filteredUserGoodsItems = filteredUserGoodsItems.filter((item) => item.statusKeys.includes(userGoodsTab));
     }
     if (userGoodsRoleIndex > 0) filteredUserGoodsItems = filteredUserGoodsItems.filter((item) => item.role === userGoodsRoleOptions[userGoodsRoleIndex]);
     if (userGoodsTypeIndex > 0) filteredUserGoodsItems = filteredUserGoodsItems.filter((item) => item.type === userGoodsTypeOptions[userGoodsTypeIndex]);

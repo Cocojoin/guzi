@@ -60,7 +60,8 @@ async function getUserById(userId) {
 
 async function listUsers(options = {}) {
   const result = await invokeAuth("listUsers", {
-    includePassword: options.includePassword === true
+    includePassword: options.includePassword === true,
+    includeIncomplete: options.includeIncomplete === true
   });
   return result.users || [];
 }
