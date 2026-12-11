@@ -1,0 +1,12 @@
+<view class="startup-shell">
+  <view class="startup-loading">
+    <cover-view class="startup-mark">✦</cover-view>
+    <cover-view class="startup-name">谷圈星社</cover-view>
+    <cover-view class="startup-tip">正在进入</cover-view>
+  </view>
+
+  <cover-view class="startup-brand">
+    <cover-image class="startup-brand-logo" src="/assets/startup-brand-logo.jpg"></cover-image>
+    <cover-view class="startup-brand-name">谷圈星社</cover-view>
+  </cover-view>
+</view>

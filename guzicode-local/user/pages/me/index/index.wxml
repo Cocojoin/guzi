@@ -1,0 +1,49 @@
+<view class="u-page u-page--tabbar">
+  <view class="u-content">
+    <view class="u-card profile-card {{isGuest ? 'profile-card--guest' : ''}}">
+      <view class="profile-row">
+        <view class="avatar {{isGuest ? 'avatar--guest' : ''}}">
+          <image wx:if="{{!isGuest && user.avatarUrl && !avatarImageError}}" class="avatar-img" src="{{user.avatarUrl}}" mode="aspectFill" binderror="onAvatarError"></image>
+          <text wx:elif="{{!isGuest}}">{{avatarText}}</text>
+          <view wx:else class="guest-avatar-head"></view>
+          <view wx:if="{{isGuest}}" class="guest-avatar-body"></view>
+        </view>
+        <view class="profile-main">
+          <view class="profile-name">{{isGuest ? '未登录' : user.nickname}}</view>
+          <view class="profile-guest-desc" wx:if="{{isGuest}}">登录后体验更多功能</view>
+          <view class="profile-id-row" wx:if="{{!isGuest && user.publicId}}">
+            <text>ID：{{user.publicId}}</text>
+            <view class="copy-id" bindtap="copyUserId" aria-label="复制用户ID">▣</view>
+          </view>
+        </view>
+        <view wx:if="{{isGuest}}" class="login-btn" bindtap="goLogin">登录</view>
+      </view>
+      <view wx:if="{{isGuest}}" class="guest-tip">🔒　登录后可查看寄售记录、结算信息和账号设置</view>
+    </view>
+
+    <view class="u-card menu-card">
+      <view class="menu-item" bindtap="goConsignment">
+        <view class="menu-icon">◇</view>
+        <view class="menu-text">
+          <view class="menu-title">我的寄售</view>
+          <view class="menu-desc">{{consignmentDesc}}</view>
+        </view>
+        <view class="menu-arrow">›</view>
+      </view>
+      <view class="menu-line"></view>
+      <view class="menu-item" bindtap="goSecurity">
+        <view class="menu-icon">♢</view>
+        <view class="menu-text">
+          <view class="menu-title">账号与安全</view>
+          <view class="menu-desc">设置密码、修改密码等</view>
+        </view>
+        <view class="menu-arrow">›</view>
+      </view>
+    </view>
+
+    <view class="logout-wrap" wx:if="{{!isGuest}}">
+      <button class="logout-btn" bindtap="logout">退出登录</button>
+    </view>
+  </view>
+
+</view>

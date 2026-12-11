@@ -41,9 +41,9 @@
           <text class="filter-dropdown-text">{{roleOptions[roleIndex]}}</text>
           <text class="filter-arrow {{activeDropdown === 'role' ? 'filter-arrow--up' : ''}}">▼</text>
         </view>
-        <view class="filter-dropdown {{activeDropdown === 'ip' ? 'filter-dropdown--active' : ''}}" bindtap="toggleDropdown" data-key="ip">
-          <text class="filter-dropdown-text">{{ipOptions[ipIndex]}}</text>
-          <text class="filter-arrow {{activeDropdown === 'ip' ? 'filter-arrow--up' : ''}}">▼</text>
+        <view class="filter-dropdown {{activeDropdown === 'type' ? 'filter-dropdown--active' : ''}}" bindtap="toggleDropdown" data-key="type">
+          <text class="filter-dropdown-text">{{typeOptions[typeIndex]}}</text>
+          <text class="filter-arrow {{activeDropdown === 'type' ? 'filter-arrow--up' : ''}}">▼</text>
         </view>
       </view>
 
@@ -75,11 +75,11 @@
           </view>
         </view>
       </view>
-      <view wx:if="{{activeDropdown === 'ip'}}" class="dropdown-panel">
+      <view wx:if="{{activeDropdown === 'type'}}" class="dropdown-panel">
         <view class="dropdown-panel-mask" bindtap="closeDropdown"></view>
         <view class="dropdown-panel-content">
-          <view class="dropdown-option {{ipIndex === index ? 'dropdown-option--active' : ''}}" wx:for="{{ipOptions}}" wx:key="index" data-key="ip" data-index="{{index}}" bindtap="onDropdownSelect">
-            <text>{{item}}</text><text wx:if="{{ipIndex === index}}" class="dropdown-check">✓</text>
+          <view class="dropdown-option {{typeIndex === index ? 'dropdown-option--active' : ''}}" wx:for="{{typeOptions}}" wx:key="index" data-key="type" data-index="{{index}}" bindtap="onDropdownSelect">
+            <text>{{item}}</text><text wx:if="{{typeIndex === index}}" class="dropdown-check">✓</text>
           </view>
         </view>
       </view>
@@ -202,6 +202,7 @@
       </view>
       <view class="nav-label">商品</view>
     </view>
+    <view class="nav-item" bindtap="goPromotion"><view class="nav-icon"><image class="nav-icon-image" src="/assets/nav-icons/promotion.svg" mode="aspectFit" /></view><view class="nav-label">推广</view></view>
     <view class="nav-item" bindtap="goUsers">
       <view class="nav-icon">
         <image class="nav-icon-image" src="/assets/nav-icons/user.svg" mode="aspectFit" />

@@ -1,4 +1,5 @@
 const productsRepository = require("../../../../utils/productsRepository");
+const dataAccessService = require("../../../../utils/dataAccessService");
 const usersRepository = require("../../../../utils/usersRepository");
 const { ensureCloudImages } = require("../../../../utils/cloudFile");
 const { addOperationLog, formatFailureContext } = require("../../../../utils/adminSettings");
@@ -46,6 +47,15 @@ Page({
     ipSearchKeyword: "",
     ipPopupVisible: false,
     pendingSelectedIp: "",
+    copyPopupVisible: false,
+    copyLoading: false,
+    copySearchKeyword: "",
+    copyProducts: [],
+    filteredCopyProducts: [],
+    pendingCopyProductId: "",
+    copyHasMore: false,
+    copyLoadingMore: false,
+    copyError: false,
     typeOptions: TYPE_OPTIONS,
     submitting: false
   },
@@ -58,13 +68,13 @@ Page({
 
   async onShow() {
     try {
-      const [consignmentUsers, allProducts, nextId, ipGroups] = await Promise.all([
+      // 寄售用户和 IP 是页面可操作的首要数据，不要被商品编号生成拖住。
+      const [usersResult, ipGroupsResult] = await Promise.allSettled([
         usersRepository.listConsignmentUsers(),
-        productsRepository.getAllProducts(),
-        productsRepository.buildNewProductId(),
         listIpGroups()
       ]);
-      const ownerStatsMap = this.buildOwnerStatsMap(allProducts);
+      const consignmentUsers = usersResult.status === "fulfilled" ? usersResult.value : [];
+      const ipGroups = ipGroupsResult.status === "fulfilled" ? ipGroupsResult.value : [];
       const ownerOptionList = [];
       const ownerUserMap = {};
       consignmentUsers.forEach((item) => {
@@ -77,7 +87,7 @@ Page({
           userId: item._id,
           nickname,
           avatarText: nickname.slice(0, 1).toUpperCase(),
-          activeCount: ownerStatsMap[item._id] || ownerStatsMap[nickname] || 0,
+          activeCount: 0,
           rateText: this.formatOwnerRate(item.platformRate)
         });
       });
@@ -94,19 +104,201 @@ Page({
         recentOwnerOptions: this.buildRecentOwnerOptions(ownerOptionList),
         ownerUserMap,
         ipOptionList,
-        filteredIpOptions: ipOptionList,
-        "form.id": nextId
+        filteredIpOptions: ipOptionList
       });
       this.markInitialSnapshot();
+
+      if (usersResult.status === "rejected") {
+        wx.showToast({ title: "寄售用户加载失败", icon: "none" });
+      }
+      if (ipGroupsResult.status === "rejected") {
+        wx.showToast({ title: "IP 加载失败", icon: "none" });
+      }
+
+      // 商品编号只在提交时使用，后台补齐，不阻塞下拉框首屏展示。
+      productsRepository.buildNewProductId().then((nextId) => {
+        this.setData({ "form.id": nextId });
+      }).catch(() => {});
+
+      // 商品库存统计不阻塞上传页首屏；后台加载后再补充数量。
+      productsRepository.getAllProducts().then((allProducts) => {
+        const statsMap = this.buildOwnerStatsMap(allProducts);
+        const updated = this.data.ownerOptionList.map((item) => ({
+          ...item,
+          activeCount: statsMap[item.userId] || statsMap[item.nickname] || 0
+        }));
+        this.setData({ ownerOptionList: updated, filteredOwnerOptions: updated });
+      }).catch(() => {});
     } catch (error) {
-      wx.showToast({ title: "寄售用户加载失败", icon: "none" });
       this.setData({
         ownerOptions: [],
         ownerOptionList: [],
         filteredOwnerOptions: [],
-        recentOwnerOptions: []
+        recentOwnerOptions: [],
+        ipOptionList: [],
+        filteredIpOptions: []
       });
     }
+  },
+
+  async openCopyPopup() {
+    this._copyRequestVersion = (this._copyRequestVersion || 0) + 1;
+    this.setData({
+      copyPopupVisible: true,
+      copyLoading: true,
+      copyLoadingMore: false,
+      copySearchKeyword: "",
+      pendingCopyProductId: "",
+      copyProducts: [],
+      filteredCopyProducts: [],
+      copyHasMore: false,
+      copyError: false
+    });
+    await this.loadCopyProductPage(true);
+  },
+
+  closeCopyPopup() {
+    clearTimeout(this._copySearchTimer);
+    this._copyRequestVersion = (this._copyRequestVersion || 0) + 1;
+    this.setData({ copyPopupVisible: false, copySearchKeyword: "", pendingCopyProductId: "" });
+  },
+
+  onCopySearchInput(event) {
+    const keyword = String(event.detail.value || "").trim();
+    this._copyRequestVersion = (this._copyRequestVersion || 0) + 1;
+    this.setData({
+      copySearchKeyword: keyword,
+      copyProducts: [],
+      filteredCopyProducts: [],
+      copyHasMore: false,
+      copyLoading: true,
+      copyLoadingMore: false,
+      copyError: false,
+      pendingCopyProductId: ""
+    });
+    clearTimeout(this._copySearchTimer);
+    this._copySearchTimer = setTimeout(() => this.loadCopyProductPage(true), 300);
+  },
+
+  async loadCopyProductPage(reset = false) {
+    if (!this.data.copyPopupVisible) return;
+    if (this._copyPageLoading) {
+      if (reset) this._copyResetQueued = true;
+      return;
+    }
+    if (!reset && (!this.data.copyHasMore || this.data.copyLoadingMore)) return;
+    this._copyPageLoading = true;
+    this._copyResetQueued = false;
+    const requestVersion = this._copyRequestVersion || 0;
+    const keyword = String(this.data.copySearchKeyword || "").trim();
+    const offset = reset ? 0 : this.data.copyProducts.length;
+    this.setData({
+      copyLoading: reset,
+      copyLoadingMore: !reset
+    });
+    try {
+      const result = await Promise.race([
+        dataAccessService.fetchCopyProducts({ offset, pageSize: 20, keyword }),
+        new Promise((resolve, reject) => setTimeout(() => reject(new Error("商品列表加载超时")), 10000))
+      ]);
+      if (requestVersion !== (this._copyRequestVersion || 0) || !this.data.copyPopupVisible) return;
+      const page = this.buildCopyProductOptions(result.items);
+      const copyProducts = reset ? page : this.data.copyProducts.concat(page);
+      this.setData({
+        copyProducts,
+        filteredCopyProducts: copyProducts,
+        copyHasMore: result.hasMore === true,
+        copyLoading: false,
+        copyLoadingMore: false,
+        copyError: false
+      });
+    } catch (error) {
+      if (requestVersion !== (this._copyRequestVersion || 0) || !this.data.copyPopupVisible) return;
+      this.setData({ copyLoading: false, copyLoadingMore: false, copyError: true });
+      wx.showToast({ title: "商品列表加载失败，请重试", icon: "none" });
+    } finally {
+      this._copyPageLoading = false;
+      if (this._copyResetQueued && this.data.copyPopupVisible) {
+        this._copyResetQueued = false;
+        this.loadCopyProductPage(true);
+      }
+    }
+  },
+
+  loadMoreCopyProducts() {
+    this.loadCopyProductPage(false);
+  },
+
+  retryCopyProducts() {
+    this.loadCopyProductPage(true);
+  },
+
+  buildCopyProductOptions(products) {
+    return (Array.isArray(products) ? products : [])
+      .filter((item) => item && item._id)
+      .map((item) => {
+        const firstImage = Array.isArray(item.images) ? String(item.images[0] || "") : "";
+        // 复制列表只展示轻量图片地址，禁止把 base64 图片传入页面 setData。
+        const coverImage = firstImage.indexOf("data:image/") === 0 ? "" : firstImage;
+        const typeLabel = item.type === "自定义" ? (item.customType || "自定义") : (item.type || "小卡");
+        return {
+          _id: item._id,
+          id: item.id || "",
+          ip: item.ip || "",
+          role: item.role || "",
+          series: item.series || "",
+          type: item.type || "",
+          customType: item.customType || "",
+          totalQuantity: item.totalQuantity == null ? "" : item.totalQuantity,
+          price: item.price == null ? "" : item.price,
+          coverImage,
+          copyTitle: [item.role, item.series, typeLabel]
+            .map((value) => String(value || "").trim())
+            .filter(Boolean)
+            .join("") || "未命名商品",
+          typeLabel
+        };
+      });
+  },
+
+  selectCopyProduct(event) {
+    this.setData({ pendingCopyProductId: String(event.currentTarget.dataset.id || "") });
+  },
+
+  async confirmCopyProduct() {
+    let product = this.data.copyProducts.find((item) => String(item._id) === this.data.pendingCopyProductId);
+    if (!product) return wx.showToast({ title: "请选择商品", icon: "none" });
+    wx.showLoading({ title: "正在读取商品", mask: true });
+    try {
+      const fullProduct = await dataAccessService.getDocById("products", product._id);
+      product = fullProduct || product;
+    } catch (error) {
+      wx.hideLoading();
+      return wx.showToast({ title: "商品读取失败，请重试", icon: "none" });
+    }
+    wx.hideLoading();
+    const images = Array.isArray(product.images) ? product.images.slice() : [];
+    this.setData({
+      "form.images": images,
+      "form.owner": "",
+      "form.role": product.role || "",
+      "form.series": product.series || "",
+      "form.ip": product.ip || "",
+      "form.type": product.type || "小卡",
+      "form.customType": product.customType || "",
+      "form.totalQuantity": String(product.totalQuantity || "1"),
+      "form.price": product.price == null ? "" : String(product.price),
+      "form.quality": product.quality || "flaw",
+      "form.purchaseRecord": product.purchaseRecord || "有",
+      "form.status": "down",
+      typeIndex: Math.max(0, TYPE_OPTIONS.indexOf(product.type)),
+      errors: {},
+      copyPopupVisible: false,
+      copySearchKeyword: "",
+      pendingCopyProductId: ""
+    });
+    this.markInitialSnapshot();
+    wx.showToast({ title: "商品信息已复制", icon: "success" });
   },
 
   buildOwnerStatsMap(products) {
@@ -595,12 +787,17 @@ Page({
     // 创建商品
     this.setData({ submitting: true });
     let submitStage = "upload_images";
-    let savedProductId = form.id;
+    let productId = String(form.id || "").trim();
+    let savedProductId = productId;
     try {
+      if (!productId) {
+        productId = await productsRepository.buildNewProductId();
+        this.setData({ "form.id": productId });
+      }
       const cloudImages = await ensureCloudImages(form.images, "products");
       submitStage = "save_product";
       savedProductId = await this.createProductWithRetry({
-        id: form.id,
+        id: productId,
         ownerUserId: this.data.ownerUserMap[form.owner] || "",
         owner: form.owner,
         role: form.role,

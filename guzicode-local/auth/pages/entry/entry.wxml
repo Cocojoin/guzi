@@ -1,0 +1,44 @@
+<view class="entry-shell">
+  <view class="entry-glow entry-glow--pink"></view>
+  <view class="entry-glow entry-glow--blue"></view>
+  <view class="entry-dot entry-dot--left"></view>
+  <view class="entry-dot entry-dot--right"></view>
+
+  <view class="entry-content">
+    <view class="brand-mark"><text class="brand-star">✦</text></view>
+    <view class="brand-title">谷圈星社</view>
+    <view class="brand-subtitle">收集热爱，也让喜欢流转起来</view>
+
+    <image
+      class="entry-illustration"
+      src="/assets/auth/wechat-login-illustration.png"
+      mode="aspectFit"
+    />
+
+    <view class="entry-actions">
+      <button
+        class="entry-button entry-button--wechat"
+        loading="{{wechatSubmitting}}"
+        disabled="{{wechatSubmitting}}"
+        bindtap="handleWechatLogin"
+      >
+        <view wx:if="{{!wechatSubmitting}}" class="wechat-icon">
+          <view class="wechat-bubble wechat-bubble--back"></view>
+          <view class="wechat-bubble wechat-bubble--front"></view>
+        </view>
+        <text>微信授权登录</text>
+      </button>
+
+      <button
+        class="entry-button entry-button--account"
+        disabled="{{wechatSubmitting}}"
+        bindtap="goAccountLogin"
+      >
+        <view class="lock-icon"><view class="lock-icon-body"></view></view>
+        <text>账号密码登录</text>
+      </button>
+
+      <view class="entry-guest-link" bindtap="continueAsGuest">暂不登录，先逛逛</view>
+    </view>
+  </view>
+</view>

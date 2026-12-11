@@ -1,0 +1,98 @@
+@import "../../../user.wxss";
+
+.security-page {
+  padding-top: 56rpx;
+}
+
+.security-card {
+  padding: 28rpx 42rpx;
+}
+
+.security-loading {
+  padding: 120rpx 0;
+  text-align: center;
+  color: #8b98ad;
+  font-size: 28rpx;
+}
+
+.security-item {
+  min-height: 154rpx;
+  display: flex;
+  align-items: center;
+  gap: 26rpx;
+}
+
+.security-line {
+  height: 2rpx;
+  margin-left: 112rpx;
+  background: rgba(210, 219, 234, 0.66);
+}
+
+.security-icon {
+  width: 86rpx;
+  height: 86rpx;
+  flex: 0 0 86rpx;
+  border-radius: 24rpx;
+  background: linear-gradient(145deg, #ffe1ec, #dff1ff);
+  color: #6d66ef;
+  font-size: 38rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.security-icon--wechat {
+  font-size: 44rpx;
+}
+
+.security-body {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+}
+
+.security-title {
+  color: #17345a;
+  font-size: 32rpx;
+  font-weight: 900;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.security-desc {
+  margin-top: 10rpx;
+  color: #8997ad;
+  font-size: 25rpx;
+  font-weight: 600;
+  line-height: 1.45;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.security-action {
+  width: 142rpx;
+  height: 58rpx;
+  flex: 0 0 142rpx;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 999rpx;
+  background: linear-gradient(90deg, rgba(255, 219, 237, .95), rgba(223, 232, 255, .95));
+  color: #6c55e8;
+  font-size: 25rpx;
+  line-height: 58rpx;
+  text-align: center;
+  white-space: nowrap;
+  box-sizing: border-box;
+}
+
+.security-action--disabled {
+  opacity: 1;
+  color: #9a8eae;
+}
+
+.security-chevron {
+  color: #94a3b8;
+  font-size: 42rpx;
+}

@@ -7,6 +7,7 @@
     "auth/pages/profile/profile",
     "user/pages/goods/list/list",
     "user/pages/goods/search/search",
+    "user/pages/goods/ip-index/ip-index",
     "user/pages/goods/ip-list/ip-list",
     "user/pages/goods/detail/detail",
     "user/pages/me/index/index",
@@ -46,6 +47,15 @@
         "pages/settings/data-backup/data-backup",
         "pages/settings/export-data/export-data"
       ]
+    },
+    {
+      "root": "promotion",
+      "name": "promotion",
+      "pages": [
+        "pages/center/center",
+        "pages/goods/goods",
+        "pages/report/report"
+      ]
     }
   ],
   "window": {
@@ -79,10 +89,5 @@
   },
   "style": "v2",
   "lazyCodeLoading": "requiredComponents",
-  "sitemapLocation": "sitemap.json",
-  "permission": {
-    "scope.writePhotosAlbum": {
-      "desc": "用于保存结算图片到系统相册"
-    }
-  }
+  "sitemapLocation": "sitemap.json"
 }

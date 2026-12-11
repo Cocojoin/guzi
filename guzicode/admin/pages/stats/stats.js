@@ -15,6 +15,24 @@ const MATERIAL_EXPENSES_COLLECTION = "material_expenses";
 const LOGISTICS_EXPENSES_COLLECTION = "logistics_expenses";
 const TECH_SERVICE_EXPENSES_COLLECTION = "tech_service_expenses";
 const OTHER_EXPENSES_COLLECTION = "other_expenses";
+const STATS_SETTLEMENT_FIELDS = {
+  _id: true, id: true, date: true, time: true, settlementTime: true,
+  settledAt: true, updatedAt: true, createdAt: true, gross: true,
+  actualIncome: true, payable: true, commission: true, items: true,
+  userId: true, userNickname: true, userAccount: true, userAvatar: true,
+  avatarUrl: true, note: true, settlementNo: true, settlementItems: true,
+  vouchers: true, transferTime: true, transferNote: true
+};
+const STATS_EXPENSE_FIELDS = {
+  _id: true, name: true, itemName: true, item: true, supplier: true,
+  date: true, note: true, amount: true, vouchers: true,
+  createdAt: true, updatedAt: true
+};
+
+const STATS_SOURCE_CACHE_TTL = 60 * 1000;
+let statsSourceCache = null;
+let statsSourceCacheAt = 0;
+let statsSourceRequest = null;
 
 const EXPENSE_TYPE_OPTIONS = [
   { key: "material", label: "材料支出", iconSrc: "/assets/stats-icons/expense-material.svg" },
@@ -195,6 +213,7 @@ Page({
     previousView: "home",
     statsLoading: true,
     statsLoaded: false,
+    statsLoadError: "",
     // 首页口径与明细页口径分开保存，首页切换不影响明细页。
     statMode: "month",
     homeStatMode: "month",
@@ -272,7 +291,7 @@ Page({
     monthReportPosterCurrent: 0,
     monthReportCanvasWidth: 0,
     monthReportCanvasHeight: 0,
-    monthReportQrCodeSrc: "/assets/month-report/mini-program-code.png",
+    monthReportQrCodeSrc: "/admin/assets/month-report/mini-program-code.png",
 
     incomeItems: [],
     incomeFilter: "month",
@@ -417,9 +436,9 @@ Page({
     await this.loadAllStatsData();
   },
 
-  async fetchAll(collectionName, where = {}) {
+  async fetchAll(collectionName, where = {}, fields = null) {
     try {
-      return await dataAccessService.fetchAll(collectionName, { where });
+      return await dataAccessService.fetchAll(collectionName, { where, fields });
     } catch (error) {
       const msg = String((error && (error.errMsg || error.message)) || "");
       const errCode = Number(error && error.errCode);
@@ -445,7 +464,7 @@ Page({
 
   async fetchOptionalOtherExpenses() {
     try {
-      const records = await this.fetchAll(OTHER_EXPENSES_COLLECTION);
+      const records = await this.fetchAll(OTHER_EXPENSES_COLLECTION, {}, STATS_EXPENSE_FIELDS);
       this.setData({ otherExpenseAvailable: true });
       return records;
     } catch (error) {
@@ -465,24 +484,67 @@ Page({
     }
   },
 
-  async loadAllStatsData() {
-    this.setData({ statsLoading: true });
-    try {
-      const withTimeoutFallback = (promise, fallback, timeout = 15000) => Promise.race([
-        promise.catch(() => fallback),
-        new Promise((resolve) => setTimeout(() => resolve(fallback), timeout))
-      ]);
+  async loadStatsSources(forceRefresh = false) {
+    if (!forceRefresh && statsSourceCache && Date.now() - statsSourceCacheAt <= STATS_SOURCE_CACHE_TTL) {
+      return statsSourceCache;
+    }
+    if (!forceRefresh && statsSourceRequest) {
+      return statsSourceRequest;
+    }
 
-      const [products, settlementRecords, materialRecords, logisticsRecords, techServiceRecords, otherRecords, usersRaw, consignmentUsersRaw] = await Promise.all([
-        productsRepository.getAllProducts(),
-        this.fetchAll(SETTLEMENT_RECORDS_COLLECTION),
-        this.fetchAll(MATERIAL_EXPENSES_COLLECTION),
-        this.fetchAll(LOGISTICS_EXPENSES_COLLECTION),
-        this.fetchAll(TECH_SERVICE_EXPENSES_COLLECTION),
-        this.fetchOptionalOtherExpenses(),
-        withTimeoutFallback(usersRepository.listUsers(), []),
-        withTimeoutFallback(usersRepository.listConsignmentUsers(), [])
-      ]);
+    const withTimeoutFallback = (promise, fallback, timeout = 15000) => Promise.race([
+      promise.catch(() => fallback),
+      new Promise((resolve) => setTimeout(() => resolve(fallback), timeout))
+    ]);
+    statsSourceRequest = Promise.all([
+      productsRepository.getStatsProducts(),
+      this.fetchAll(SETTLEMENT_RECORDS_COLLECTION, {}, STATS_SETTLEMENT_FIELDS),
+      this.fetchAll(MATERIAL_EXPENSES_COLLECTION, {}, STATS_EXPENSE_FIELDS),
+      this.fetchAll(LOGISTICS_EXPENSES_COLLECTION, {}, STATS_EXPENSE_FIELDS),
+      this.fetchAll(TECH_SERVICE_EXPENSES_COLLECTION, {}, STATS_EXPENSE_FIELDS),
+      this.fetchOptionalOtherExpenses(),
+      withTimeoutFallback(usersRepository.listUsers(), [])
+    ]).then(([products, settlementRecords, materialRecords, logisticsRecords, techServiceRecords, otherRecords, usersRaw]) => {
+      const consignmentUsersRaw = (usersRaw || []).filter((user) => (
+        (user.role === "consignment_user" || user.isAgentEnabled)
+        && user.status !== "disabled"
+        && user.profileCompleted !== false
+      ));
+      statsSourceCache = {
+        products,
+        settlementRecords,
+        materialRecords,
+        logisticsRecords,
+        techServiceRecords,
+        otherRecords,
+        usersRaw,
+        consignmentUsersRaw
+      };
+      statsSourceCacheAt = Date.now();
+      return statsSourceCache;
+    });
+
+    try {
+      return await statsSourceRequest;
+    } finally {
+      statsSourceRequest = null;
+    }
+  },
+
+  async loadAllStatsData(options = {}) {
+    this.setData({ statsLoading: true, statsLoadError: "" });
+    try {
+      const forceRefresh = options === true || options.forceRefresh === true;
+      const {
+        products,
+        settlementRecords,
+        materialRecords,
+        logisticsRecords,
+        techServiceRecords,
+        otherRecords,
+        usersRaw,
+        consignmentUsersRaw
+      } = await this.loadStatsSources(forceRefresh);
 
       const now = new Date();
       const nowMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
@@ -626,11 +688,17 @@ Page({
       this.rebuildSoldDealViews();
       this.rebuildSettlementRecords();
     } catch (error) {
-      this.setData({ statsLoading: false });
+      const errorMessage = (error && error.userMessage) || "统计数据加载失败，请稍后重试";
+      this.setData({ statsLoading: false, statsLoadError: errorMessage });
       console.error("loadAllStatsData error:", error && error.collectionName ? { collectionName: error.collectionName, error } : error);
       if (error && error.sessionRedirected) return;
-      wx.showToast({ title: (error && error.message) || "统计数据加载失败", icon: "none" });
+      wx.showToast({ title: errorMessage, icon: "none" });
     }
+  },
+
+  retryLoadStats() {
+    if (this.data.statsLoading) return;
+    this.loadAllStatsData({ forceRefresh: true });
   },
 
   computeProductCounts(products) {
@@ -726,7 +794,6 @@ Page({
       if (account) usersByOwner.set(account, user);
     });
     (products || []).forEach((product) => {
-      if (!Array.isArray(product && product.soldBatches) || !product.soldBatches.length) return;
       const ownerUserId = String(product && product.ownerUserId || "").trim();
       const owner = String(product && product.owner || "").trim();
       const matchedUser = ownerUserId
@@ -938,6 +1005,29 @@ Page({
     }
   },
 
+  async shareMonthReportImage() {
+    const report = this.data.monthReportData;
+    if (!report || this.data.reportSaving) return;
+    this.setData({ reportSaving: true });
+    wx.showLoading({ title: "正在生成分享图", mask: true });
+    try {
+      const filePath = await this.renderMonthReportPoster(report);
+      wx.hideLoading();
+      if (wx.showShareImageMenu) {
+        await new Promise((resolve, reject) => wx.showShareImageMenu({ path: filePath, success: resolve, fail: reject }));
+      } else {
+        wx.previewImage({ urls: [filePath], current: filePath });
+        wx.showToast({ title: "请长按图片保存或转发", icon: "none" });
+      }
+    } catch (error) {
+      wx.hideLoading();
+      const message = String(error && (error.errMsg || error.message) || "");
+      if (!/cancel/i.test(message)) wx.showToast({ title: "分享图片生成失败", icon: "none" });
+    } finally {
+      this.setData({ reportSaving: false });
+    }
+  },
+
   setDataAsync(payload) {
     return new Promise((resolve) => this.setData(payload, resolve));
   },
@@ -1116,6 +1206,8 @@ Page({
     ctx.setFillStyle("#7f84a9");
     ctx.setFontSize(16);
     ctx.fillText("省心代售 · 透明结算", cardX + 30, y + 92);
+    ctx.setFontSize(12);
+    ctx.fillText("专业托管 · 数据透明 · 热爱传递", cardX + 30, y + 120);
     const qrX = cardX + cardWidth - 158;
     const qrY = y + 8;
     const qrSize = 124;
@@ -1128,6 +1220,10 @@ Page({
     } else {
       this.fillRoundedRect(ctx, qrX, qrY, qrSize, qrSize, 20, "rgba(250,248,255,0.94)");
     }
+    ctx.setTextAlign("right");
+    ctx.setFillStyle("#7878e6");
+    ctx.setFontSize(12);
+    ctx.fillText("扫码了解更多", qrX + qrSize, qrY - 8);
 
     ctx.setTextAlign("center");
     ctx.setFillStyle("#9a99b8");
@@ -1924,7 +2020,7 @@ Page({
         expenseVoucherImages: []
       });
 
-      await this.loadAllStatsData();
+      await this.loadAllStatsData({ forceRefresh: true });
       this.setData({
         view: nextView,
         expenseTypeFilter: "all",
@@ -2822,12 +2918,6 @@ Page({
     navigateAdminRoot("/admin/pages/users/users", { view: "settlementUsers" });
   },
 
-  openReportEntry() {
-    // 首页口径不影响原有的月报内页。
-    this.setData({ statMode: "month" });
-    this.openMonthReport();
-  },
-
   async chooseMonth(e) {
     if (e.currentTarget.dataset.disabled) return;
     const value = e.currentTarget.dataset.value;
@@ -2875,7 +2965,7 @@ Page({
       });
       wx.showToast({ title: "删除成功", icon: "success" });
       this.setData({ showDeleteDialog: false, pendingDeleteType: "", pendingDeleteId: "" });
-      await this.loadAllStatsData();
+      await this.loadAllStatsData({ forceRefresh: true });
       this.setData({ view: "expense" }, () => {
         this.rebuildExpenseOverview();
         this.resetPageScroll();
@@ -2951,6 +3041,9 @@ Page({
   },
   goGoods() {
     navigateAdminRoot("/admin/pages/goods/list/list");
+  },
+  goPromotion() {
+    navigateAdminRoot("/promotion/pages/center/center");
   },
   goUsers() {
     navigateAdminRoot("/admin/pages/users/users");

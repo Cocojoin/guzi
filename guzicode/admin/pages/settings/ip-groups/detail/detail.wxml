@@ -7,6 +7,7 @@
 </view>
 </view>
 <view class="management-page" style="padding-top: {{contentPaddingTop + 18}}px;">
+<view class="ip-name-row"><text class="ip-name">{{name}}</text></view>
 <view wx:if="{{summary}}" class="summary-card">
 <view class="group-cover group-cover--{{summary.tone}}">
 <text class="group-cover-text">{{summary.initials}}</text>
@@ -16,7 +17,8 @@
 <view class="summary-metric"><view class="metric-value">{{summary.roleCount}}</view><view class="metric-label">角色</view></view>
 </view>
 <view class="ip-detail-actions">
-<button class="primary-btn" bindtap="goAssign">＋ 分配商品</button>
+<button class="primary-btn" bindtap="goAssign">分配商品</button>
+<button class="edit-btn" bindtap="openRenameModal">编辑名称</button>
 <button wx:if="{{summary}}" class="ghost-btn {{!summary.empty ? 'ghost-btn--disabled' : ''}}" bindtap="submitDelete">删除 IP</button>
 </view>
 <view class="section-title">IP 内商品（{{goods.length}}）</view>
@@ -32,6 +34,9 @@
 <view class="goods-meta-row"><text class="status-pill {{item.statusClassName}}">{{item.statusLabel}}</text><text class="goods-price">{{item.priceText}}</text></view>
 </view>
 </view>
+</view>
+<view wx:if="{{showRenameModal}}" class="rename-mask" bindtap="noop">
+<view class="rename-dialog" catchtap="noop"><view class="rename-title">修改 IP 名称</view><input class="rename-input" value="{{renameValue}}" maxlength="30" placeholder="请输入 IP 名称" bindinput="onRenameInput"/><view class="rename-actions"><button class="rename-cancel" disabled="{{renameSaving}}" bindtap="closeRenameModal">取消</button><button class="rename-confirm" disabled="{{renameSaving}}" bindtap="submitRename">{{renameSaving ? '保存中…' : '保存'}}</button></view></view>
 </view>
 <view wx:if="{{goods.length}}" class="action-bar"><button class="action-btn" disabled="{{!selectedIds.length}}" bindtap="submitRemove">移出选中商品</button></view>
 </view>

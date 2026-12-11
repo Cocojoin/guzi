@@ -1,0 +1,21 @@
+<view class="u-page u-page--tabbar ip-index-page">
+  <view class="u-content">
+    <view class="ip-search">
+      <text>⌕</text>
+      <input placeholder="搜索 IP 名称" value="{{keyword}}" bindinput="onSearch" />
+    </view>
+    <view class="ip-state" wx:if="{{loading && !hasLoaded}}">正在加载 IP 列表…</view>
+    <view class="ip-state ip-state--error" wx:elif="{{loadError && !hasLoaded}}" bindtap="retryLoad">加载失败，点击重试</view>
+    <view class="ip-state" wx:elif="{{hasLoaded && !filteredIps.length}}">{{keyword ? '没有匹配的 IP' : '暂无在售 IP'}}</view>
+    <view class="ip-list" wx:if="{{filteredIps.length}}">
+      <view class="ip-row u-card" wx:for="{{filteredIps}}" wx:key="ip" data-ip="{{item.ip}}" bindtap="openIp">
+        <view class="ip-cover ip-cover--{{item.tone}}">{{item.initials}}</view>
+        <view class="ip-copy">
+          <view class="ip-name">{{item.ip}}</view>
+          <view class="ip-meta">在售商品 {{item.saleCount}} · 角色 {{item.roleCount}}</view>
+        </view>
+        <view class="ip-arrow">›</view>
+      </view>
+    </view>
+  </view>
+</view>

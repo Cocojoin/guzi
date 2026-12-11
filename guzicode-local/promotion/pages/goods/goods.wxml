@@ -1,0 +1,55 @@
+<view class="goods-promo-shell">
+  <image class="goods-promo-background" src="/promotion/assets/dreamy-cloud-bg.png" mode="aspectFill" />
+  <view class="custom-nav" style="height: {{contentPaddingTop}}px;">
+    <view class="custom-nav-status" style="height: {{statusBarHeight}}px;"></view>
+    <view class="custom-nav-title-box" style="height: {{navBarHeight}}px;">
+      <view class="custom-nav-back" bindtap="goBack"></view>
+      <view class="custom-nav-title">商品推广图</view>
+    </view>
+  </view>
+
+  <scroll-view scroll-y="true" scroll-top="{{scrollTop}}" enhanced="true" class="goods-promo-page" style="padding-top: {{contentPaddingTop}}px;">
+    <view class="search-panel">
+      <view class="search-box"><text class="search-icon"></text><input value="{{keyword}}" placeholder="输入角色或IP名称" confirm-type="search" bindinput="onKeywordInput" bindconfirm="generate"/><text wx:if="{{keyword}}" class="search-clear" bindtap="clearKeyword">×</text></view>
+      <button class="generate-btn" loading="{{loading}}" disabled="{{loading}}" bindtap="generate">{{loading ? '生成中' : '生成'}}</button>
+    </view>
+    <view class="search-hint">输入角色或IP名称，生成对应的在售谷子分享图（自动去重，不同价格显示最高价）</view>
+
+    <view wx:if="{{generated && totalStyles}}" class="result-summary"><text class="result-summary-icon">▥</text><text>共{{totalQuantity}}件 · 去重{{totalStyles}}款 · {{pageText}}</text><image src="/promotion/assets/cut-v2/goods-page-header-transparent.png" mode="aspectFit" /></view>
+    <scroll-view wx:if="{{generated && totalStyles}}" scroll-x="true" class="category-scroll category-scroll--outside" enhanced="true" show-scrollbar="false"><view class="category-row"><view wx:for="{{categories}}" wx:key="key" data-key="{{item.key}}" bindtap="switchCategory" class="category-chip {{activeCategory === item.key ? 'active' : ''}}">{{item.label}}({{item.count}})</view></view></scroll-view>
+
+    <view wx:if="{{loading}}" class="state-card"><view class="state-title">正在生成推广图</view><view>正在读取库内商品与图片，请稍候</view></view>
+    <view wx:elif="{{loadError}}" class="state-card state-card--error"><view class="state-title">生成失败</view><view>{{loadError}}</view><button bindtap="generate">重新生成</button></view>
+    <view wx:elif="{{!generated}}" class="state-card state-card--guide"><view class="state-title">生成商品推广图</view><view>输入角色或 IP 名称后点击生成，系统将按同款自动汇总库存和最高价格</view></view>
+    <view wx:elif="{{generated && !totalStyles}}" class="state-card"><view class="state-title">暂无可推广商品</view><view>没有找到已上架且仍有库存的相关商品</view></view>
+
+    <view wx:elif="{{generated}}" class="preview-card">
+      <view class="preview-heading"><view><text class="preview-image-icon">▣</text> 预览图</view><text class="preview-deco">Collect<br/>Love ♡</text></view>
+      <view class="poster-preview">
+        <view class="poster-banner"><image src="/assets/share-cover.jpg" mode="aspectFill"/><view class="poster-banner-overlay"></view></view>
+        <view class="poster-grid">
+          <view class="poster-product" wx:for="{{visibleProducts}}" wx:key="key">
+            <view class="poster-product-image"><image wx:if="{{item.coverImage}}" src="{{item.coverImage}}" mode="aspectFill"/><view wx:else class="poster-product-placeholder">谷子</view></view>
+            <view class="poster-product-title">{{item.title}}</view>
+            <view class="poster-product-meta"><text>{{item.priceText}}</text><text>{{item.quantityText}}</text></view>
+          </view>
+        </view>
+        <view wx:if="{{!visibleProducts.length}}" class="category-empty">当前分类暂无商品</view>
+        <view class="pager"><button class="pager-btn {{pageIndex === 0 ? 'disabled' : ''}}" bindtap="previousPage"><view class="pager-chevron pager-chevron--left"></view></button><text>{{pageText}}</text><button class="pager-btn {{pageIndex >= pageCount - 1 ? 'disabled' : ''}}" bindtap="nextPage"><view class="pager-chevron pager-chevron--right"></view></button></view>
+      </view>
+      <view class="save-note">ⓘ 保存到相册将保存当前分类的全部推广图</view>
+    </view>
+
+    <view wx:if="{{generated && totalStyles}}" class="instructions-card">
+      <view class="instructions-title" bindtap="toggleInstructions"><text>生成说明 ☆</text><text>{{instructionsExpanded ? '⌃' : '⌄'}}</text></view>
+      <view wx:if="{{instructionsExpanded}}" class="instructions-list"><view>●　自动去重，同商品取最高在售价展示</view><view>●　根据所选分类生成对应商品图，支持多页展示</view><view>●　商品名称过长时自动换行或省略显示</view><view>●　保存图片仅包含当前分类谷子</view></view>
+    </view>
+    <view class="page-spacer"></view>
+  </scroll-view>
+
+  <view wx:if="{{generated && totalStyles}}" class="action-bar">
+    <button class="save-button" disabled="{{saving}}" bindtap="saveCurrentPoster"><text class="action-button-icon">▧</text><text>{{saving ? '正在保存' : '保存到相册'}}</text></button>
+    <button class="share-button" disabled="{{saving}}" bindtap="shareCurrentPoster"><text class="action-button-icon">⇧</text><text>分享图片</text></button>
+  </view>
+  <canvas canvas-id="goodsPosterCanvas" class="poster-canvas" style="width:{{canvasWidth}}px;height:{{canvasHeight}}px" width="{{canvasWidth}}" height="{{canvasHeight}}"></canvas>
+</view>

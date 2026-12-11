@@ -12,6 +12,7 @@ Page({
     id: "",
     mode: "create",
     submitting: false,
+    uploadProgress: 0,
     form: {
       id: "",
       role: "",
@@ -446,13 +447,17 @@ Page({
     }
 
     // 创建/更新商品
-    this.setData({ submitting: true });
+    this.setData({ submitting: true, uploadProgress: 0 });
     wx.showLoading({
       title: "保存中",
       mask: true
     });
     try {
-      const cloudImages = await ensureCloudImages(form.images, "products");
+      const cloudImages = await ensureCloudImages(form.images, "products", {
+        onProgress: (completed, total) => {
+          this.setData({ uploadProgress: total ? Math.round((completed / total) * 100) : 100 });
+        }
+      });
       
       const payload = {
         ownerUserId: current.userId,
@@ -497,7 +502,7 @@ Page({
         title: "保存失败，请重试",
         icon: "none"
       });
-      this.setData({ submitting: false });
+      this.setData({ submitting: false, uploadProgress: 0 });
     }
   },
 

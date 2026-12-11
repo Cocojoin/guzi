@@ -222,6 +222,7 @@
   box-sizing: border-box;
 }
 
+
 /* 微信登录入口视觉稿校准 */
 .entry-shell {
   padding-top: calc(88rpx + env(safe-area-inset-top));

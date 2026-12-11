@@ -6,6 +6,7 @@ Page({
   data: {
     user: null,
     avatarText: "柚",
+    avatarImageError: false,
     consignmentDesc: "查看寄售说明与开通方式",
     isGuest: false
   },
@@ -26,6 +27,7 @@ Page({
       this.setData({
         user: null,
         avatarText: "",
+        avatarImageError: false,
         consignmentDesc: "了解寄售流程与规则",
         isGuest: true
       });
@@ -39,12 +41,17 @@ Page({
       this.setData({
         user: { ...user, account: current.account, nickname },
         avatarText: nickname.slice(0, 1),
+        avatarImageError: false,
         consignmentDesc: enabled ? "寄售商品 · 出售 · 结算" : "查看寄售说明与开通方式",
         isGuest: false
       });
     } catch (error) {
       wx.showToast({ title: "用户信息加载失败", icon: "none" });
     }
+  },
+
+  onAvatarError() {
+    this.setData({ avatarImageError: true });
   },
 
   goLogin() {

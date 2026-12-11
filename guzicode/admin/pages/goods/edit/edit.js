@@ -2,7 +2,7 @@ const productsRepository = require("../../../../utils/productsRepository");
 const usersRepository = require("../../../../utils/usersRepository");
 const { ensureCloudImages } = require("../../../../utils/cloudFile");
 const { addOperationLog, formatFailureContext } = require("../../../../utils/adminSettings");
-const { normalizeIpName } = require("../../../../utils/ipGroupsRepository");
+const { normalizeIpName, listIpGroups } = require("../../../../utils/ipGroupsRepository");
 
 const TYPE_OPTIONS = ["小卡", "吧唧", "镭射票", "自定义"];
 const RECENT_OWNER_STORAGE_KEY = "admin_goods_upload_recent_owners";
@@ -39,6 +39,11 @@ Page({
     ownerSearchKeyword: "",
     ownerPopupVisible: false,
     pendingSelectedOwner: "",
+    ipOptionList: [],
+    filteredIpOptions: [],
+    ipSearchKeyword: "",
+    ipPopupVisible: false,
+    pendingSelectedIp: "",
     typeOptions: TYPE_OPTIONS,
     originalIp: "",
     submitting: false
@@ -53,10 +58,11 @@ Page({
     }
 
     try {
-      const [product, consignmentUsers, allProducts] = await Promise.all([
+      const [product, consignmentUsers, allProducts, ipGroups] = await Promise.all([
         productsRepository.getProductById(productId),
         usersRepository.listConsignmentUsers(),
-        productsRepository.getAllProducts()
+        productsRepository.getAllProducts(),
+        listIpGroups()
       ]);
       if (!product) {
         wx.showToast({ title: "商品不存在", icon: "none" });
@@ -88,6 +94,7 @@ Page({
         || String(product.owner || "").trim();
       const ownerIndex = Math.max(0, ownerOptions.indexOf(owner));
       const typeIndex = TYPE_OPTIONS.indexOf(product.type) >= 0 ? TYPE_OPTIONS.indexOf(product.type) : 0;
+      const ipOptionList = (ipGroups || []).map((item) => ({ name: item.name, initials: item.initials, goodsCount: Number(item.goodsCount || 0) }));
 
       this.setData({
         ownerOptions,
@@ -95,10 +102,12 @@ Page({
         filteredOwnerOptions: ownerOptionList,
         recentOwnerOptions: this.buildRecentOwnerOptions(ownerOptionList),
         ownerUserMap,
+        ipOptionList,
+        filteredIpOptions: ipOptionList,
         ownerIndex,
         typeIndex,
         form: {
-          id: product.id,
+          id: product.id || product._id,
           owner,
           role: product.role,
           series: product.series,
@@ -150,6 +159,12 @@ Page({
     }
     return `抽成 ${Math.round(value * 100)}%`;
   },
+
+  openIpPopup() { this.setData({ ipPopupVisible: true, ipSearchKeyword: "", filteredIpOptions: this.data.ipOptionList, pendingSelectedIp: this.data.form.ip || "" }); },
+  closeIpPopup() { this.setData({ ipPopupVisible: false, ipSearchKeyword: "", filteredIpOptions: this.data.ipOptionList, pendingSelectedIp: "" }); },
+  onIpSearchInput(event) { const keyword = String(event.detail.value || "").trim().toLowerCase(); this.setData({ ipSearchKeyword: keyword, filteredIpOptions: keyword ? this.data.ipOptionList.filter((item) => item.name.toLowerCase().includes(keyword)) : this.data.ipOptionList }); },
+  selectIpCandidate(event) { this.setData({ pendingSelectedIp: String(event.currentTarget.dataset.ip || "").trim() }); },
+  confirmIpSelection() { const ip = String(this.data.pendingSelectedIp || "").trim(); if (!ip) return wx.showToast({ title: "请选择 IP", icon: "none" }); this.setData({ "form.ip": ip, "errors.ip": "", ipPopupVisible: false, ipSearchKeyword: "", filteredIpOptions: this.data.ipOptionList, pendingSelectedIp: "" }); },
 
   getRecentOwnerIds() {
     try {
@@ -529,7 +544,7 @@ Page({
     try {
       this.setData({ submitting: true });
       const cloudImages = await ensureCloudImages(form.images, "products");
-      await productsRepository.updateProduct(form.id, {
+      const updatedProduct = await productsRepository.updateProduct(form.id, {
         ownerUserId: this.data.ownerUserMap[form.owner] || "",
         owner: form.owner,
         role: form.role,
@@ -546,6 +561,9 @@ Page({
         images: cloudImages,
         links: []
       });
+      if (!updatedProduct) {
+        throw new Error("商品记录不存在或商品 ID 无效");
+      }
       await addOperationLog({
         title: "编辑商品",
         target: form.id,

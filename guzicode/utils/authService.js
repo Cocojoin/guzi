@@ -1,4 +1,6 @@
 const session = require("./session");
+const runtimeConfig = require("./runtimeConfig");
+const localApi = require("./localApi");
 
 function extractErrorMessage(error, fallback = "操作失败，请稍后重试") {
   const message = String((error && (error.errMsg || error.message)) || "").trim();
@@ -18,6 +20,7 @@ function extractErrorMessage(error, fallback = "操作失败，请稍后重试")
 }
 
 async function invokeAuth(action, data = {}) {
+  if (runtimeConfig.mode === "local") return localApi.request("/auth", { action, ...data });
   try {
     const currentSession = session.getSession();
     const adminSessionToken = currentSession && currentSession.role === "admin"

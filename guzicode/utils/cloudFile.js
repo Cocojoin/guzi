@@ -15,6 +15,22 @@ async function uploadImageToCloud(localPath, folder = "products") {
     return localPath;
   }
 
+  // 复制商品/详情页可能拿到的是云文件临时 URL，而不是本地临时路径。
+  // 本地模式直接保留本地服务 URL；线上模式先下载到临时文件再上传云存储。
+  if (/^https?:\/\//i.test(String(localPath))) {
+    const runtimeConfig = require("./runtimeConfig");
+    if (runtimeConfig.mode === "local") return localPath;
+    const download = await new Promise((resolve, reject) => wx.downloadFile({
+      url: localPath,
+      success: resolve,
+      fail: reject
+    }));
+    if (!download || download.statusCode < 200 || download.statusCode >= 300 || !download.tempFilePath) {
+      throw new Error("商品图片下载失败");
+    }
+    localPath = download.tempFilePath;
+  }
+
   const ext = getExtname(localPath);
   const cloudPath = `${folder}/${Date.now()}_${Math.random().toString(36).slice(2, 10)}${ext}`;
   const res = await wx.cloud.uploadFile({

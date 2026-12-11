@@ -1,4 +1,4 @@
-const DEFAULT_SHARE_IMAGE = "/assets/logo.jpg";
+const DEFAULT_SHARE_IMAGE = "/assets/share-cover.jpg";
 const DEFAULT_SHARE_PATH = "/auth/pages/entry/entry";
 
 function ensurePath(path) {

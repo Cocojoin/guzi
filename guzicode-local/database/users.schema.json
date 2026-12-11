@@ -1,0 +1,142 @@
+{
+  "collectionName": "users",
+  "description": "用户账号表，存储登录注册、角色、分佣和联系方式信息",
+  "fields": [
+    {
+      "name": "publicId",
+      "type": "string",
+      "required": true,
+      "unique": true,
+      "description": "用户对外ID，随机生成的8位数字，首位不为0，永久唯一且不可修改或回收"
+    },
+    {
+      "name": "openid",
+      "type": "string",
+      "required": false,
+      "description": "微信用户在当前小程序下的唯一身份标识"
+    },
+    {
+      "name": "authVersion",
+      "type": "number",
+      "required": false,
+      "description": "普通用户认证版本；解绑微信等安全操作后递增，用于使旧会话失效"
+    },
+    {
+      "name": "adminSessionTokenHash",
+      "type": "string",
+      "required": false,
+      "description": "管理员独立会话令牌哈希；仅管理员账号使用，不存储明文令牌"
+    },
+    {
+      "name": "adminSessionExpiresAt",
+      "type": "date",
+      "required": false,
+      "description": "管理员独立会话过期时间"
+    },
+    {
+      "name": "account",
+      "type": "string",
+      "required": true,
+      "unique": true,
+      "description": "登录账号，6-20位数字字母组合；管理员账号允许为 admin"
+    },
+    {
+      "name": "nickname",
+      "type": "string",
+      "required": true,
+      "description": "用户昵称，不能为空"
+    },
+    {
+      "name": "nicknameKey",
+      "type": "string",
+      "required": false,
+      "description": "昵称唯一键，使用 trim 后的小写值做唯一约束；空昵称时可为空"
+    },
+    {
+      "name": "password",
+      "type": "string",
+      "required": true,
+      "description": "登录密码，正式开发建议加密存储"
+    },
+    {
+      "name": "passwordSet",
+      "type": "boolean",
+      "required": false,
+      "description": "是否已设置账号登录密码；历史账号缺省时按已设置处理"
+    },
+    {
+      "name": "role",
+      "type": "string",
+      "required": true,
+      "enum": ["admin", "consignment_user", "normal_user"],
+      "description": "用户角色"
+    },
+    {
+      "name": "isAgentEnabled",
+      "type": "boolean",
+      "required": true,
+      "description": "是否开启代理权限"
+    },
+    {
+      "name": "platformRate",
+      "type": "number",
+      "required": false,
+      "description": "平台抽成比例，0-1"
+    },
+    {
+      "name": "commissionRate",
+      "type": "number",
+      "required": false,
+      "description": "开启代理权限后可配置的佣金比例，0-1"
+    },
+    {
+      "name": "contactWechat",
+      "type": "string",
+      "required": false,
+      "description": "微信联系方式"
+    },
+    {
+      "name": "contactMobile",
+      "type": "string",
+      "required": false,
+      "description": "手机号联系方式"
+    },
+    {
+      "name": "avatarUrl",
+      "type": "string",
+      "required": false,
+      "description": "头像地址"
+    },
+    {
+      "name": "status",
+      "type": "string",
+      "required": true,
+      "enum": ["active", "disabled"],
+      "description": "账号状态"
+    },
+    {
+      "name": "profileCompleted",
+      "type": "boolean",
+      "required": false,
+      "description": "是否完成首次昵称资料填写；历史数据缺省时按已完成处理"
+    },
+    {
+      "name": "lastLoginAt",
+      "type": "date",
+      "required": false,
+      "description": "最后一次登录时间"
+    },
+    {
+      "name": "createdAt",
+      "type": "date",
+      "required": true,
+      "description": "创建时间"
+    },
+    {
+      "name": "updatedAt",
+      "type": "date",
+      "required": true,
+      "description": "更新时间"
+    }
+  ]
+}

@@ -149,7 +149,9 @@
 
     <!-- 提交按钮 -->
     <view class="submit-wrap">
-      <button class="submit-btn" bindtap="handleSubmit">{{mode === 'edit' ? '保存修改' : '保存'}}</button>
+      <button class="submit-btn" bindtap="handleSubmit" loading="{{submitting}}" disabled="{{submitting}}">
+        {{submitting ? (uploadProgress > 0 ? '正在上传图片 ' + uploadProgress + '%' : '正在保存…') : (mode === 'edit' ? '保存修改' : '保存')}}
+      </button>
     </view>
   </view>
 </view>

@@ -1,0 +1,33 @@
+<view class="report-page">
+  <view class="custom-nav" style="height:{{contentPaddingTop}}px">
+    <view style="height:{{statusBarHeight}}px"></view>
+    <view class="nav-row" style="height:{{navBarHeight}}px"><view class="back" bindtap="goBack"></view><text>寄售月报</text></view>
+  </view>
+  <scroll-view class="report-scroll" scroll-y style="padding-top:{{contentPaddingTop}}px">
+    <view wx:if="{{loading}}" class="loading-card"><text>正在汇总月报</text><text>请稍候…</text></view>
+    <block wx:else>
+      <view class="report-poster">
+        <view class="report-poster-top">
+          <view class="report-shop-mark">谷</view>
+          <view class="report-shop-main"><view class="report-shop-name">谷圈星社</view></view>
+          <picker mode="date" fields="month" value="{{selectedMonth}}" end="{{maxMonth}}" bindchange="changeMonth"><view class="month-btn month-btn--report">{{selectedMonth}}</view></picker>
+        </view>
+        <view class="report-core-card"><view class="report-core-title">本月帮谷友成交</view><view class="report-core-amount">{{grossDisplay}}</view></view>
+        <view class="report-stat-grid">
+          <view class="report-stat-item"><view class="report-stat-num">{{ipCount}}</view><view class="report-stat-label">寄售 IP</view></view>
+          <view class="report-stat-item"><view class="report-stat-num">{{totalProducts}}</view><view class="report-stat-label">平台总商品</view></view>
+          <view class="report-stat-item"><view class="report-stat-num">{{upCount}}</view><view class="report-stat-label">当前在售</view></view>
+          <view class="report-stat-item"><view class="report-stat-num">{{soldCount}}</view><view class="report-stat-label">本月成交</view></view>
+        </view>
+        <view class="report-user-grid">
+          <view class="report-user-card report-user-card--pink"><view class="report-user-num">{{consignerCount}}<text> 人</text></view><view class="report-user-title">寄售谷友</view><view class="report-user-chip">本月新增 {{consignerNew}}</view></view>
+          <view class="report-user-card report-user-card--blue"><view class="report-user-num">{{userCount}}<text> 人</text></view><view class="report-user-title">小程序用户</view><view class="report-user-chip">本月新增 {{userNew}}</view></view>
+        </view>
+        <view class="report-cta-card"><view><view class="report-cta-title">把你的谷子<br/>交给我们寄售</view><view class="report-cta-sub">省心代售 · 透明结算</view></view><image class="report-qr-image" src="/promotion/assets/mini-program-code.png" mode="aspectFit" /></view>
+        <view class="report-footer">数据由「谷圈星社」于 {{generatedDate}} 生成 · 仅供参考</view>
+      </view>
+      <view class="safe-space"></view>
+    </block>
+  </scroll-view>
+  <canvas canvas-id="reportCanvas" class="canvas" style="width:{{canvasWidth}}px;height:{{canvasHeight}}px" width="{{canvasWidth}}" height="{{canvasHeight}}"></canvas>
+</view>

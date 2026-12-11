@@ -393,8 +393,26 @@ function buildTimestampName(dateLike) {
 
 async function runBackup() {
   const snapshot = await createBackupSnapshot();
+  // In DevTools, send the snapshot directly to the local-only API. This avoids
+  // the DevTools virtual `http://usr` file system, which cannot be exported.
+  try {
+    const platform = wx.getSystemInfoSync().platform;
+    if (platform === "devtools") {
+      await new Promise((resolve, reject) => wx.request({
+        url: "http://127.0.0.1:8788/api/import-snapshot",
+        method: "POST",
+        data: snapshot,
+        success: (res) => res && res.data && res.data.ok ? resolve(res.data) : reject(new Error("本地导入失败")),
+        fail: reject
+      }));
+    }
+  } catch (error) {
+    console.warn("local snapshot import skipped:", error);
+  }
   const jsonText = JSON.stringify(snapshot, null, 2);
-  const fileName = `谷圈星社数据备份_${buildTimestampName(snapshot.generatedAt)}.json`;
+  // DevTools cannot reliably preview/share .json files. Keep JSON content but
+  // use .txt so wx.openDocument can display and export it.
+  const fileName = `谷圈星社数据备份_${buildTimestampName(snapshot.generatedAt)}.txt`;
   const filePath = `${wx.env.USER_DATA_PATH}/${fileName}`;
   await writeFile(filePath, jsonText);
 

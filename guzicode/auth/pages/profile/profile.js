@@ -1,6 +1,38 @@
 const authService = require("../../../utils/authService");
 const session = require("../../../utils/session");
+const { uploadImageToCloud } = require("../../../utils/cloudFile");
 const { getPostLoginUrl, normalizeAuthRedirect, withAuthRedirect } = require("../../../utils/authRedirect");
+
+const MAX_AVATAR_SIZE = 5 * 1024 * 1024;
+const AVATAR_EXTENSIONS = ["jpg", "jpeg", "png"];
+
+function validateAvatarExtension(filePath) {
+  const matched = String(filePath || "").split("?")[0].match(/\.([^.\/]+)$/);
+  return !!matched && AVATAR_EXTENSIONS.includes(String(matched[1]).toLowerCase());
+}
+
+function getLocalFileSize(filePath) {
+  return new Promise((resolve, reject) => {
+    wx.getFileSystemManager().stat({
+      path: filePath,
+      success: (result) => resolve(Number(result && result.stats && result.stats.size) || 0),
+      fail: reject
+    });
+  });
+}
+
+async function validateAvatarFile(filePath) {
+  if (!validateAvatarExtension(filePath)) {
+    throw new Error("头像仅支持 JPG、PNG 格式");
+  }
+  const fileSize = await getLocalFileSize(filePath);
+  if (!fileSize) {
+    throw new Error("无法读取头像文件，请重新选择");
+  }
+  if (fileSize > MAX_AVATAR_SIZE) {
+    throw new Error("头像不能超过 5MB");
+  }
+}
 
 function getAvatarText(nickname, account) {
   const preferred = String(nickname || "").trim() || String(account || "").trim();
@@ -26,6 +58,7 @@ function validateNickname(value) {
 Page({
   data: {
     avatarText: "☺",
+    avatarUrl: "",
     nickname: "",
     errors: {
       nickname: ""
@@ -107,6 +140,21 @@ Page({
     });
   },
 
+  async onChooseAvatar(event) {
+    const avatarUrl = String(event && event.detail && event.detail.avatarUrl || "").trim();
+    if (!avatarUrl) {
+      wx.showToast({ title: "头像选择失败，请重试", icon: "none" });
+      return;
+    }
+    try {
+      await validateAvatarFile(avatarUrl);
+      this.setData({ avatarUrl });
+    } catch (error) {
+      this.setData({ avatarUrl: "" });
+      wx.showToast({ title: error.message || "头像不符合要求", icon: "none" });
+    }
+  },
+
   async handleSubmit() {
     const nicknameError = validateNickname(this.data.nickname);
     const current = session.getSession();
@@ -131,7 +179,13 @@ Page({
     this.setData({ submitting: true });
 
     try {
-      await authService.updateProfile(userId, this.data.nickname, "");
+      if (this.data.avatarUrl) {
+        await validateAvatarFile(this.data.avatarUrl);
+      }
+      const avatarUrl = this.data.avatarUrl
+        ? await uploadImageToCloud(this.data.avatarUrl, "avatars")
+        : "";
+      await authService.updateProfile(userId, this.data.nickname, avatarUrl);
 
       session.setSession({
         userId: current.userId,

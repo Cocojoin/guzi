@@ -1,5 +1,33 @@
 <view class="upload-shell">
   <view class="upload-page">
+    <view class="copy-product-banner">
+      <view class="copy-product-banner-icon">✦</view><view class="copy-product-banner-text"><view class="copy-product-banner-title">可一键复制已有谷子信息</view></view>
+      <button class="copy-product-button" bindtap="openCopyPopup">立即复制</button>
+    </view>
+
+    <view wx:if="{{copyPopupVisible}}" class="copy-product-popup">
+      <view class="copy-product-mask" bindtap="closeCopyPopup"></view>
+      <view class="copy-product-sheet">
+        <view class="copy-product-header"><view class="copy-product-title">选择要复制的谷子信息</view><view class="copy-product-close" bindtap="closeCopyPopup">×</view></view>
+        <view class="copy-product-search"><input value="{{copySearchKeyword}}" placeholder="搜索商品名称 / ID / IP / 角色 / 系列" bindinput="onCopySearchInput" /></view>
+        <scroll-view class="copy-product-list" scroll-y="true" lower-threshold="80" bindscrolltolower="loadMoreCopyProducts">
+          <view wx:if="{{copyLoading}}" class="copy-product-empty">正在加载商品列表...</view>
+          <view wx:elif="{{copyError}}" class="copy-product-empty"><view>商品列表加载失败</view><view class="copy-product-retry" bindtap="retryCopyProducts">重新加载</view></view>
+          <view wx:elif="{{!filteredCopyProducts.length}}" class="copy-product-empty">没有找到匹配商品</view>
+          <block wx:else>
+            <view wx:for="{{filteredCopyProducts}}" wx:key="_id" class="copy-product-item {{pendingCopyProductId === item._id ? 'copy-product-item--selected' : ''}}" data-id="{{item._id}}" bindtap="selectCopyProduct">
+              <view class="copy-product-radio"></view><image wx:if="{{item.coverImage}}" class="copy-product-image" src="{{item.coverImage}}" mode="aspectFill" /><view wx:else class="copy-product-image copy-product-image--empty">谷子</view>
+              <view class="copy-product-info"><view class="copy-product-name">{{item.copyTitle}}</view><view class="copy-product-meta">{{item.ip || '未设置 IP'}}</view><view class="copy-product-meta">库存 {{item.totalQuantity}} · ¥{{item.price}}</view></view>
+            </view>
+          </block>
+          <view wx:if="{{copyLoadingMore}}" class="copy-product-single-note">正在加载更多商品...</view>
+          <view wx:elif="{{!copyLoading && !copyHasMore && filteredCopyProducts.length}}" class="copy-product-single-note">已加载全部商品</view>
+        </scroll-view>
+        <view class="copy-product-single-note">一次只能选择一条谷子信息</view>
+        <button class="copy-product-confirm" bindtap="confirmCopyProduct" disabled="{{!pendingCopyProductId}}">确认复制</button>
+      </view>
+    </view>
+
     <!-- 照片上传 -->
     <view class="form-card">
       <view class="card-label">商品照片 <text class="required">*</text></view>

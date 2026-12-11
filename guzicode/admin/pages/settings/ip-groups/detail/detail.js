@@ -1,7 +1,7 @@
 const session = require("../../../../../utils/session");
 const { debounce } = require("../../../../../utils/debounce");
 const { addOperationLog, formatFailureContext } = require("../../../../../utils/adminSettings");
-const { getIpGroupDetail, removeProductsFromIp, deleteIpGroup } = require("../../../../../utils/ipGroupsRepository");
+const { getIpGroupDetail, removeProductsFromIp, deleteIpGroup, renameIpGroup } = require("../../../../../utils/ipGroupsRepository");
 
 Page({
   data: {
@@ -14,7 +14,10 @@ Page({
     allChecked: false,
     statusBarHeight: 20,
     navBarHeight: 44,
-    contentPaddingTop: 64
+    contentPaddingTop: 64,
+    showRenameModal: false,
+    renameValue: "",
+    renameSaving: false
   },
 
   onLoad(options) {
@@ -47,6 +50,7 @@ Page({
     this.submitRemove = debounce(this.submitRemove.bind(this), 800);
     this.submitDelete = debounce(this.submitDelete.bind(this), 800);
     this.openGoodsDetail = debounce(this.openGoodsDetail.bind(this), 500);
+    this.openRenameModal = debounce(this.openRenameModal.bind(this), 500);
   },
 
   onShow() {
@@ -93,6 +97,39 @@ Page({
     wx.navigateTo({
       url: `/admin/pages/settings/ip-groups/assign/assign?name=${encodeURIComponent(this.data.name)}`
     });
+  },
+
+  openRenameModal() {
+    this.setData({ showRenameModal: true, renameValue: this.data.name });
+  },
+
+  closeRenameModal() {
+    this.setData({ showRenameModal: false, renameValue: "" });
+  },
+
+  noop() {},
+
+  onRenameInput(event) {
+    this.setData({ renameValue: event.detail.value });
+  },
+
+  async submitRename() {
+    if (this.data.renameSaving) return;
+    const nextName = String(this.data.renameValue || "").trim();
+    if (!nextName) return wx.showToast({ title: "请输入 IP 名称", icon: "none" });
+    if (nextName === this.data.name) return this.closeRenameModal();
+    this.setData({ renameSaving: true });
+    try {
+      await renameIpGroup(this.data.name, nextName);
+      await addOperationLog({ title: "修改 IP 名称", target: nextName, type: "IP管理", note: `原名称：${this.data.name}` });
+      this.setData({ name: nextName, showRenameModal: false, renameValue: "" });
+      wx.showToast({ title: "IP 名称已修改", icon: "success" });
+      await this.loadDetail();
+    } catch (error) {
+      wx.showToast({ title: error.message || "修改失败，请重试", icon: "none" });
+    } finally {
+      this.setData({ renameSaving: false });
+    }
   },
 
   toggleSelection(event) {

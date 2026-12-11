@@ -53,11 +53,18 @@ function getQualityMeta(quality) {
 }
 
 function buildTitle(product) {
-  return `${product.role || ""} · ${product.series || ""}`.trim();
+  return `${product.role || ""}${product.series || ""}`.trim();
 }
 
 function getTypeLabel(product) {
   return product.type === "自定义" ? (product.customType || "自定义") : (product.type || "小卡");
+}
+
+function buildDisplayTitle(product) {
+  return [product.role, product.series, getTypeLabel(product)]
+    .map((value) => String(value || "").trim())
+    .filter(Boolean)
+    .join("") || "未命名商品";
 }
 
 function formatPrice(value) {
@@ -115,9 +122,13 @@ function buildProductCard(product) {
     ? Math.min(100, Math.max(0, (soldQuantity / totalQuantity) * 100))
     : 0;
 
-  const coverImage = Array.isArray(product.images)
+  const coverImage = (Array.isArray(product.images)
     ? (product.images[0] || "")
-    : (typeof product.images === "string" ? product.images : "");
+    : (typeof product.images === "string" ? product.images : ""))
+    || product.coverImage
+    || product.image
+    || product.imageUrl
+    || "";
 
   return {
     ...product,
@@ -129,6 +140,7 @@ function buildProductCard(product) {
     qualityClassName: qualityMeta.className,
     typeLabel: getTypeLabel(product),
     title: buildTitle(product),
+    displayTitle: buildDisplayTitle(product),
     priceText: formatPrice(product.price),
     unitPriceText: `¥${Number(product.price || 0)} /件`,
     totalQuantity,
@@ -145,6 +157,7 @@ module.exports = {
   PLATFORM_OPTIONS,
   buildProductCard,
   buildTitle,
+  buildDisplayTitle,
   formatPrice,
   getDisplayStatus,
   getInventoryCounts,

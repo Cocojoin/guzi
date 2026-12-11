@@ -1,0 +1,268 @@
+.entry-shell {
+  position: relative;
+  min-height: 100vh;
+  overflow: hidden;
+  box-sizing: border-box;
+  padding: calc(118rpx + env(safe-area-inset-top)) 52rpx calc(56rpx + env(safe-area-inset-bottom));
+  background:
+    radial-gradient(circle at 12% 5%, rgba(255, 219, 235, 0.72), transparent 31%),
+    radial-gradient(circle at 92% 52%, rgba(206, 211, 255, 0.72), transparent 36%),
+    linear-gradient(180deg, #fffefe 0%, #f4f8ff 56%, #edf6ff 100%);
+}
+
+.entry-glow {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(30rpx);
+  pointer-events: none;
+}
+
+.entry-glow--pink {
+  top: 300rpx;
+  right: -100rpx;
+  width: 360rpx;
+  height: 360rpx;
+  background: rgba(238, 213, 255, 0.3);
+}
+
+.entry-glow--blue {
+  bottom: 100rpx;
+  left: -140rpx;
+  width: 420rpx;
+  height: 420rpx;
+  background: rgba(190, 224, 255, 0.32);
+}
+
+.entry-dot {
+  position: absolute;
+  width: 22rpx;
+  height: 22rpx;
+  border-radius: 50%;
+  background: rgba(255, 207, 229, 0.72);
+}
+
+.entry-dot--left {
+  top: 420rpx;
+  left: 104rpx;
+}
+
+.entry-dot--right {
+  top: 332rpx;
+  right: 80rpx;
+}
+
+.entry-content {
+  position: relative;
+  z-index: 1;
+  transform: translateY(120rpx);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.brand-mark {
+  position: relative;
+  width: 140rpx;
+  height: 140rpx;
+  border: 2rpx solid rgba(255, 255, 255, 0.92);
+  border-radius: 44rpx;
+  background: linear-gradient(150deg, rgba(255, 255, 255, 0.88), rgba(181, 221, 255, 0.76));
+  box-shadow: 0 20rpx 54rpx rgba(146, 188, 231, 0.22);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.brand-star {
+  color: #344a64;
+  font-size: 58rpx;
+  line-height: 1;
+}
+
+.brand-title {
+  margin-top: 30rpx;
+  color: #2d425b;
+  font-size: 50rpx;
+  font-weight: 900;
+  line-height: 1.2;
+  letter-spacing: 2rpx;
+}
+
+.brand-subtitle {
+  margin-top: 20rpx;
+  color: #57708d;
+  font-size: 28rpx;
+  line-height: 1.5;
+}
+
+.entry-illustration {
+  width: 646rpx;
+  height: 430rpx;
+  margin-top: 30rpx;
+}
+
+.entry-actions {
+  width: 100%;
+  margin-top: 18rpx;
+}
+
+.entry-button {
+  width: 100%;
+  height: 98rpx;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50rpx;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 32rpx;
+  font-weight: 800;
+  line-height: 98rpx;
+}
+
+.entry-button::after {
+  border: 0;
+}
+
+.entry-button--wechat {
+  background: linear-gradient(100deg, #c9a8ff 0%, #88b6ff 100%);
+  color: #ffffff;
+  box-shadow: 0 20rpx 46rpx rgba(130, 151, 242, 0.24);
+}
+
+.entry-button--account {
+  margin-top: 26rpx;
+  border: 2rpx solid rgba(198, 218, 242, 0.86);
+  background: rgba(255, 255, 255, 0.46);
+  color: #2e445e;
+}
+
+.entry-guest-link {
+  min-height: 72rpx;
+  margin-top: 18rpx;
+  color: #667b94;
+  font-size: 27rpx;
+  font-weight: 600;
+  line-height: 72rpx;
+  text-align: center;
+  text-decoration: underline;
+}
+
+.entry-button[disabled] {
+  opacity: 0.66;
+}
+
+.wechat-icon,
+.lock-icon {
+  position: relative;
+  width: 52rpx;
+  height: 52rpx;
+  margin-right: 18rpx;
+  flex: 0 0 52rpx;
+}
+
+.wechat-bubble {
+  position: absolute;
+  border-radius: 50%;
+  background: #ffffff;
+}
+
+.wechat-bubble::before,
+.wechat-bubble::after {
+  content: "";
+  position: absolute;
+  top: 42%;
+  width: 5rpx;
+  height: 5rpx;
+  border-radius: 50%;
+  background: #a9a1ed;
+}
+
+.wechat-bubble::before { left: 30%; }
+.wechat-bubble::after { right: 30%; }
+
+.wechat-bubble--back {
+  top: 7rpx;
+  left: 2rpx;
+  width: 34rpx;
+  height: 28rpx;
+}
+
+.wechat-bubble--front {
+  right: 1rpx;
+  bottom: 5rpx;
+  width: 31rpx;
+  height: 25rpx;
+  box-shadow: 0 0 0 2rpx rgba(159, 151, 232, 0.18);
+}
+
+.lock-icon::before {
+  content: "";
+  position: absolute;
+  top: 4rpx;
+  left: 12rpx;
+  width: 26rpx;
+  height: 25rpx;
+  border: 5rpx solid #2e445e;
+  border-bottom: 0;
+  border-radius: 18rpx 18rpx 0 0;
+  box-sizing: border-box;
+}
+
+.lock-icon-body {
+  position: absolute;
+  left: 7rpx;
+  bottom: 3rpx;
+  width: 38rpx;
+  height: 31rpx;
+  border: 5rpx solid #2e445e;
+  border-radius: 8rpx;
+  box-sizing: border-box;
+}
+
+
+/* 微信登录入口视觉稿校准 */
+.entry-shell {
+  padding-top: calc(88rpx + env(safe-area-inset-top));
+}
+
+.entry-content {
+  transform: translateY(100px);
+}
+
+.entry-actions {
+  width: 560rpx;
+}
+
+.entry-guest-link {
+  position: relative;
+  width: max-content;
+  margin-right: auto;
+  margin-left: auto;
+  color: #687d99;
+  text-decoration: none;
+}
+
+.entry-guest-link::after {
+  position: absolute;
+  right: 10rpx;
+  bottom: 8rpx;
+  left: 10rpx;
+  height: 3rpx;
+  border-radius: 999rpx;
+  background: linear-gradient(90deg, transparent, #9c8ce8 18%, #9c8ce8 82%, transparent);
+  content: "";
+}
+
+@media (max-height: 700px) {
+  .entry-shell { padding-top: calc(54rpx + env(safe-area-inset-top)); }
+  .brand-mark { width: 116rpx; height: 116rpx; }
+  .brand-title { margin-top: 20rpx; }
+  .brand-subtitle { margin-top: 12rpx; }
+  .entry-illustration { height: 350rpx; margin-top: 16rpx; }
+  .entry-actions { margin-top: 8rpx; }
+  .entry-button { height: 84rpx; line-height: 84rpx; }
+  .entry-button--account { margin-top: 18rpx; }
+}

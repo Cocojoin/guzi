@@ -1,0 +1,25 @@
+{
+  "collectionName": "retired_user_ids",
+  "description": "已注销或删除账号的对外用户ID保留表，防止ID被重新分配",
+  "fields": [
+    {
+      "name": "publicId",
+      "type": "string",
+      "required": true,
+      "unique": true,
+      "description": "永久停用的8位用户ID"
+    },
+    {
+      "name": "originalUserId",
+      "type": "string",
+      "required": true,
+      "description": "原用户集合文档ID，仅用于审计"
+    },
+    {
+      "name": "retiredAt",
+      "type": "date",
+      "required": true,
+      "description": "ID停用时间"
+    }
+  ]
+}

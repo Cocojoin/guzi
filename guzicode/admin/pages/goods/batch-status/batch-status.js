@@ -22,6 +22,7 @@ Page({
     remark: "",
     buttonText: "确认修改",
     submitting: false,
+    hasLoaded: false,
     statusBarHeight: 20,
     navBarHeight: 44,
     contentPaddingTop: 64
@@ -47,6 +48,9 @@ Page({
   },
 
   async onShow() {
+    // 页面从后台恢复时不要重新加载，避免覆盖用户已经选择的状态、
+    // 出售数量和实际出售额。只有首次进入该批量修改页时加载商品。
+    if (this.data.hasLoaded) return;
     try {
       const items = (await productsRepository.getProductsByIds(this.data.ids))
         .map(buildProductCard)
@@ -57,7 +61,7 @@ Page({
           buyerRemark: ""
         }));
       const targetStatus = items.length && items.every((item) => item.displayStatus === "up") ? "down" : "up";
-      this.setData({ items, targetStatus, buttonText: "确认修改" });
+      this.setData({ items, targetStatus, buttonText: "确认修改", hasLoaded: true });
     } catch (error) {
       wx.showToast({
         title: "商品加载失败",

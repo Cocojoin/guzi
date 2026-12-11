@@ -63,6 +63,11 @@
           登录
         </button>
 
+        <view class="login-register-link">
+          <text>还没有账号？</text>
+          <text class="login-register-action" bindtap="goRegister">立即注册</text>
+        </view>
+
         <view class="other-login-title"><text></text><view>其他方式登录</view><text></text></view>
         <view class="wechat-login-shortcut" bindtap="goWechatLogin">
           <view class="wechat-logo"><view class="wechat-logo-bubble wechat-logo-bubble--back"></view><view class="wechat-logo-bubble wechat-logo-bubble--front"></view></view>

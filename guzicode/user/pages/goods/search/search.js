@@ -137,7 +137,7 @@ Page({
         .map(buildProductCard)
         .filter((item) => item.displayStatus === "up")
         .filter((item) => {
-          const searchText = [item.ip, item.role, item.series, item.type]
+          const searchText = [item.ip, item.role, item.series, item.title]
             .join("|")
             .toLowerCase();
           return searchText.includes(keyword.toLowerCase());
@@ -145,9 +145,7 @@ Page({
         .map((item) => ({
           ...item,
           ipInitial: String(item.ip || "").trim().slice(0, 1) || "谷",
-          displayTitle: (item.role && item.series)
-            ? `${item.role} · ${item.series}`
-            : (item.ip || "未命名"),
+          displayTitle: item.displayTitle || item.ip || "未命名商品",
           displayType: item.typeLabel || "小卡"
         }))
         .sort((left, right) => {

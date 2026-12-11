@@ -1,0 +1,65 @@
+@import "../../../user.wxss";
+page{background:linear-gradient(180deg,#fcfeff 0%,#eef8ff 100%)}.market-page{min-height:100vh;box-sizing:border-box;overflow:visible;background:linear-gradient(180deg,#fcfeff 0%,#eef8ff 100%)}.search-shell{margin-bottom:28rpx}.search-bar{height:88rpx;padding:0 24rpx;display:flex;align-items:center;border-radius:28rpx;background:rgba(255,255,255,.92);box-shadow:0 14rpx 36rpx rgba(131,150,184,.14)}.search-icon{margin-right:14rpx;color:#9aa7bc;font-size:34rpx}.search-placeholder{color:#a2aec2;font-size:30rpx}.state-card{padding:48rpx 36rpx;text-align:center}.state-title{color:#2f4159;font-size:30rpx;font-weight:800}.ip-shortcuts{display:grid;grid-template-columns:repeat(4,1fr);gap:16rpx;margin-bottom:32rpx}.ip-shortcut{min-width:0;padding:18rpx 8rpx 16rpx;border-radius:24rpx;background:rgba(255,255,255,.86);box-shadow:0 12rpx 28rpx rgba(116,148,181,.1);text-align:center}.shortcut-cover{width:72rpx;height:72rpx;margin:0 auto 12rpx;border-radius:20rpx;display:flex;align-items:center;justify-content:center;color:#7184aa;font-size:38rpx;font-weight:900}.shortcut-cover--pink{background:#fbe2eb}.shortcut-cover--purple{background:#ece4ff}.shortcut-cover--blue{background:#e4eeff}.shortcut-cover--green{background:#e4f4ea}.shortcut-cover--orange{background:#ffeddc}.shortcut-cover--all{background:#f0edff;color:#8175db;font-size:48rpx}.ip-shortcut text{display:block;overflow:hidden;color:#2c3d55;font-size:23rpx;font-weight:800;text-overflow:ellipsis;white-space:nowrap}.section-title{margin:4rpx 0 20rpx;color:#26384f;font-size:38rpx;font-weight:900}.today-columns{display:flex;align-items:flex-start;gap:20rpx}.today-column{min-width:0;flex:1}.today-column--offset{margin-top:56rpx}.today-card{display:block;margin:0 0 20rpx;padding:18rpx;border-radius:28rpx;overflow:hidden}.today-card image,.today-fallback{display:block;width:100%;height:250rpx;border-radius:20rpx;background:#f0f4fb}.today-fallback{display:flex;align-items:center;justify-content:center;color:#93a2b9;font-size:56rpx;font-weight:900}.today-title{margin:14rpx 4rpx 0;overflow:hidden;color:#263b59;font-size:28rpx;font-weight:900;line-height:1.3;text-overflow:ellipsis;white-space:nowrap}.today-meta{display:flex;align-items:center;justify-content:space-between;margin:14rpx 4rpx 0}.today-meta text:first-child{color:#f36c9b;font-size:32rpx;font-weight:900}.today-meta text:last-child{padding:6rpx 16rpx;border-radius:999rpx;background:#edf3ff;color:#5575a8;font-size:23rpx;font-weight:700}
+/* Keep the last row above the fixed custom tab bar. */
+.market-page {
+  padding-bottom: calc(150rpx + env(safe-area-inset-bottom));
+}
+
+/* Equal gaps in both columns; a taller first right card creates the stagger. */
+.today-card--stagger-lead image,
+.today-card--stagger-lead .today-fallback {
+  height: 302rpx;
+}
+
+/* The "全部" glyph has a different font baseline from the IP initials. */
+.shortcut-cover--all {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  text-align: center;
+  transform: translateY(1rpx);
+  font-size: 0;
+  position: relative;
+}
+
+.shortcut-cover--all::before {
+  content: "";
+  width: 42rpx;
+  height: 12rpx;
+  background:
+    radial-gradient(circle at 6rpx 6rpx, #8175db 0 4rpx, transparent 4.5rpx),
+    radial-gradient(circle at 21rpx 6rpx, #8175db 0 4rpx, transparent 4.5rpx),
+    radial-gradient(circle at 36rpx 6rpx, #8175db 0 4rpx, transparent 4.5rpx);
+}
+
+.back-to-top {
+  position: fixed;
+  right: 28rpx;
+  bottom: calc(130rpx + env(safe-area-inset-bottom));
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 88rpx;
+  height: 88rpx;
+  box-sizing: border-box;
+  border: 2rpx solid #dce6fa;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 10rpx 28rpx rgba(76, 91, 142, 0.2);
+  color: #6967d8;
+  font-size: 19rpx;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.back-to-top-arrow {
+  width: 15rpx;
+  height: 15rpx;
+  margin: 7rpx 0 7rpx;
+  border-top: 4rpx solid currentColor;
+  border-left: 4rpx solid currentColor;
+  transform: rotate(45deg);
+}

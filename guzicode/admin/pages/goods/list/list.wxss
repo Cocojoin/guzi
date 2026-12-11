@@ -243,6 +243,25 @@ page {
   transform: scale(0.72) rotate(180deg);
 }
 
+/* 筛选项文字过长时只截断文字，不撑破按钮和相邻筛选项。 */
+.filter-dropdown {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.filter-dropdown-text {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.filter-arrow {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
 .dropdown-panel {
   position: relative;
   z-index: 100;
@@ -644,7 +663,7 @@ page {
 }
 
 .nav-item {
-  width: 25%;
+  width: 20%;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1092,7 +1111,9 @@ page,
 }
 
 .goods-main {
+  display: flex;
   min-height: 178rpx;
+  min-width: 0;
   align-items: stretch;
   gap: 20rpx;
 }
@@ -1105,6 +1126,9 @@ page,
 }
 
 .goods-body {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
   padding: 5rpx 0 4rpx;
   gap: 0;
 }
@@ -1122,6 +1146,8 @@ page,
 
 .goods-meta-list {
   display: flex;
+  width: 100%;
+  min-width: 0;
   flex: 0 0 auto;
   flex-direction: column;
   justify-content: flex-start;
@@ -1132,11 +1158,22 @@ page,
 
 .goods-meta-item {
   display: flex;
+  min-width: 0;
   align-items: center;
   gap: 10rpx;
   color: #667398;
   font-size: 20rpx;
   line-height: 1.45;
+}
+
+.goods-meta-item > text:last-child {
+  display: block;
+  flex: 1 1 0;
+  width: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .meta-icon {
@@ -1164,6 +1201,7 @@ page,
   display: flex;
   width: 174rpx;
   flex: 0 0 174rpx;
+  min-width: 0;
   flex-direction: column;
   align-items: flex-end;
   padding: 3rpx 0 4rpx;
@@ -1226,7 +1264,7 @@ page,
 }
 
 .nav-item {
-  width: 25%;
+  width: 20%;
   color: #747f9e;
 }
 
@@ -1467,3 +1505,5 @@ page,
   box-shadow: 0 10rpx 22rpx rgba(255, 66, 78, 0.20);
 }
 .status-pill--up{background:#f0e8ff!important;color:#6f32ef!important}.status-pill--sold{background:#e4f7e9!important;color:#20ad5d!important}.status-pill--settled{background:#ffe9ee!important;color:#ef3f5f!important}
+
+.settlement-reconcile-tip{margin:0 0 16rpx;padding:14rpx 20rpx;border-radius:14rpx;background:#f0f6ff;color:#6480a8;font-size:23rpx;line-height:1.45}.settlement-reconcile-tip--error{background:#fff4ec;color:#b56a32}

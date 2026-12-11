@@ -1,0 +1,50 @@
+<view class="auth-shell profile-shell">
+  <view class="auth-status"></view>
+
+  <view class="page-back" bindtap="goBack"></view>
+
+  <view class="auth-content">
+    <!-- 装饰元素 -->
+    <view class="decor">
+      <view class="decor-dot decor-dot--purple" style="left: 56rpx; top: 168rpx;"></view>
+      <view class="decor-star" style="right: 76rpx; top: 200rpx;"></view>
+      <view class="decor-dot" style="right: 108rpx; top: 488rpx;"></view>
+    </view>
+
+    <view class="brand-block">
+      <view class="brand-mark">☁</view>
+      <view class="brand-title">{{pageTitle}}</view>
+      <view class="brand-subtitle">{{pageSubtitle}}</view>
+    </view>
+
+    <view class="form-card">
+      <view class="avatar-card">
+        <button class="avatar-box" open-type="chooseAvatar" bindchooseavatar="onChooseAvatar" aria-label="选择头像">
+          <image wx:if="{{avatarUrl}}" class="avatar-image" src="{{avatarUrl}}" mode="aspectFill"></image>
+          <view wx:else class="avatar-icon">{{avatarText}}</view>
+        </button>
+        <view class="avatar-tip">选填，仅支持 JPG、PNG，最大 5MB</view>
+      </view>
+
+      <view class="form-item">
+        <text class="form-label">昵称</text>
+        <view class="form-field {{errors.nickname ? 'form-field--error' : ''}}">
+          <input
+            class="field-input"
+            type="nickname"
+            placeholder="请输入昵称"
+            placeholder-class="field-placeholder"
+            value="{{nickname}}"
+            bindinput="onNicknameInput"
+            bindblur="onNicknameBlur"
+          />
+        </view>
+        <view wx:if="{{errors.nickname}}" class="error-text">{{errors.nickname}}</view>
+      </view>
+
+      <button class="submit-btn" loading="{{submitting}}" disabled="{{submitting}}" bindtap="handleSubmit">
+        完成
+      </button>
+    </view>
+  </view>
+</view>

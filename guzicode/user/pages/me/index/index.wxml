@@ -3,7 +3,8 @@
     <view class="u-card profile-card {{isGuest ? 'profile-card--guest' : ''}}">
       <view class="profile-row">
         <view class="avatar {{isGuest ? 'avatar--guest' : ''}}">
-          <text wx:if="{{!isGuest}}">{{avatarText}}</text>
+          <image wx:if="{{!isGuest && user.avatarUrl && !avatarImageError}}" class="avatar-img" src="{{user.avatarUrl}}" mode="aspectFill" binderror="onAvatarError"></image>
+          <text wx:elif="{{!isGuest}}">{{avatarText}}</text>
           <view wx:else class="guest-avatar-head"></view>
           <view wx:if="{{isGuest}}" class="guest-avatar-body"></view>
         </view>

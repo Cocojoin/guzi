@@ -26,6 +26,10 @@
         <text class="filter-chip-text">{{seriesOptions[seriesIndex]}}</text>
         <text class="filter-chip-arrow">{{activeDropdown === 'series' ? '▲' : '▼'}}</text>
       </view>
+      <view class="filter-chip {{activeDropdown === 'type' ? 'filter-chip--active' : ''}}" catchtap="toggleDropdown" data-key="type">
+        <text class="filter-chip-text">{{typeOptions[typeIndex]}}</text>
+        <text class="filter-chip-arrow">{{activeDropdown === 'type' ? '▲' : '▼'}}</text>
+      </view>
       <view class="filter-reset" catchtap="resetFilters">重置</view>
     </view>
 
@@ -45,6 +49,16 @@
         <view class="dropdown-option {{seriesIndex === index ? 'dropdown-option--active' : ''}}" wx:for="{{seriesOptions}}" wx:key="index" data-key="series" data-index="{{index}}" catchtap="onDropdownSelect">
           <text>{{item}}</text>
           <text wx:if="{{seriesIndex === index}}" class="dropdown-check">✓</text>
+        </view>
+      </view>
+    </view>
+
+    <view wx:if="{{activeDropdown === 'type'}}" class="dropdown-panel">
+      <view class="dropdown-panel-mask" catchtap="closeDropdown"></view>
+      <view class="dropdown-card u-card">
+        <view class="dropdown-option {{typeIndex === index ? 'dropdown-option--active' : ''}}" wx:for="{{typeOptions}}" wx:key="index" data-key="type" data-index="{{index}}" catchtap="onDropdownSelect">
+          <text>{{item}}</text>
+          <text wx:if="{{typeIndex === index}}" class="dropdown-check">✓</text>
         </view>
       </view>
     </view>
@@ -72,14 +86,17 @@
             <view wx:else class="goods-fallback">{{item.roleInitial || item.ipInitial}}</view>
           </view>
           <view class="goods-body">
-            <view class="goods-title">{{item.role || '-'}} · {{item.series || '-'}}</view>
-            <view class="goods-meta">{{item.displayType}} · 剩余 {{item.remainingCount || 0}} 件</view>
-            <view class="goods-price">{{item.priceText}}</view>
+            <view class="goods-title">{{item.displayTitle}}</view>
+            <view class="goods-bottom-row"><view class="goods-price">{{item.priceText}}</view><view class="goods-meta">数量：{{item.remainingCount || 0}} 件</view></view>
           </view>
         </view>
       </view>
 
       <view class="end-line">没有更多了</view>
     </block>
+  </view>
+  <view wx:if="{{showBackToTop}}" class="back-to-top" aria-role="button" aria-label="回到顶部" catchtap="scrollToTop">
+    <view class="back-to-top-arrow"></view>
+    <text>顶部</text>
   </view>
 </view>

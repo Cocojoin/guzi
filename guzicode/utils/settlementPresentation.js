@@ -1,5 +1,37 @@
 const { ensurePendingSoldBatches, normalizeRateFraction } = require("./consignmentRate");
 
+const settlementIndexCache = new WeakMap();
+
+function getSettlementIndex(settlementRecords) {
+  if (!Array.isArray(settlementRecords)) return new Map();
+  const cached = settlementIndexCache.get(settlementRecords);
+  if (cached) return cached;
+
+  const index = new Map();
+  let entryId = 0;
+  settlementRecords.forEach((record) => {
+    const items = Array.isArray(record && record.settlementItems) ? record.settlementItems : [];
+    items.forEach((item) => {
+      const keys = [...new Set([item && item.id, item && item.productId]
+        .map((value) => String(value || "").trim())
+        .filter(Boolean))];
+      if (!keys.length) return;
+      const entry = {
+        id: entryId++,
+        quantity: Math.max(0, Number(item && (item.soldQty != null ? item.soldQty : item.quantity) || 0))
+      };
+      keys.forEach((key) => {
+        const rows = index.get(key) || [];
+        rows.push(entry);
+        index.set(key, rows);
+      });
+    });
+  });
+
+  settlementIndexCache.set(settlementRecords, index);
+  return index;
+}
+
 function fmt2(value) {
   return Number(value || 0).toFixed(2);
 }
@@ -21,6 +53,18 @@ function formatDateTimeLabel(value) {
 
 function getQualityLabel(quality) {
   return quality === "flaw" ? "有瑕" : "无暇";
+}
+
+function getProductCoverImage(product) {
+  if (!product || typeof product !== "object") return "";
+  const images = product.images;
+  return String(
+    (Array.isArray(images) ? images[0] : images)
+    || product.coverImage
+    || product.image
+    || product.imageUrl
+    || ""
+  );
 }
 
 function buildPendingSettlementItems(product, fallbackRateFraction) {
@@ -69,31 +113,20 @@ function buildPendingSettlementItems(product, fallbackRateFraction) {
         qualityClassName: product.quality === "flaw" ? "quality-badge--flaw" : "quality-badge--clean",
         soldTimeText: formatDateTimeLabel(batch.soldAt || product.updatedAt || product.createdAt),
         selected: true,
-        coverImage: Array.isArray(product.images) ? (product.images[0] || "") : ""
+        coverImage: getProductCoverImage(product)
       };
     })
     .filter(Boolean);
 }
 
 function buildDatabasePendingSettlementItems(product, settlementRecords, fallbackRateFraction) {
-  const batches = Array.isArray(product && product.soldBatches) ? product.soldBatches : [];
+  // Older product records may only have soldCount, or may use legacy batch
+  // quantity field names. Normalize and synthesize batches before reconciling
+  // them with settlement records so sold-but-unsettled goods are not skipped.
+  const batches = ensurePendingSoldBatches(product, fallbackRateFraction);
   if (!batches.length) return [];
 
-  const productKeys = new Set([product && product._id, product && product.id]
-    .map((value) => String(value || "").trim())
-    .filter(Boolean));
-  let recordSettledTotal = 0;
-
-  (settlementRecords || []).forEach((record) => {
-    const items = Array.isArray(record && record.settlementItems) ? record.settlementItems : [];
-    items.forEach((item) => {
-      const itemKeys = [item && item.id, item && item.productId]
-        .map((value) => String(value || "").trim())
-        .filter(Boolean);
-      if (!itemKeys.some((key) => productKeys.has(key))) return;
-      recordSettledTotal += Math.max(0, Number(item && (item.soldQty != null ? item.soldQty : item.quantity) || 0));
-    });
-  });
+  const recordSettledTotal = getRecordedSettledQuantity(product, settlementRecords);
 
   const existingSettledTotal = batches.reduce((sum, batch) => {
     const qty = Math.max(0, Number(batch && batch.qty || 0));
@@ -126,21 +159,7 @@ function reconcileDatabaseInventory(product, settlementRecords) {
   const totalQuantity = Math.max(0, Number(product && product.totalQuantity || 0));
   const storedBatches = Array.isArray(product && product.soldBatches) ? product.soldBatches : [];
   const batches = storedBatches.length ? storedBatches : ensurePendingSoldBatches(product, 0);
-  const productKeys = new Set([product && product._id, product && product.id]
-    .map((value) => String(value || "").trim())
-    .filter(Boolean));
-  let recordSettledTotal = 0;
-
-  (settlementRecords || []).forEach((record) => {
-    const items = Array.isArray(record && record.settlementItems) ? record.settlementItems : [];
-    items.forEach((item) => {
-      const itemKeys = [item && item.id, item && item.productId]
-        .map((value) => String(value || "").trim())
-        .filter(Boolean);
-      if (!itemKeys.some((key) => productKeys.has(key))) return;
-      recordSettledTotal += Math.max(0, Number(item && (item.soldQty != null ? item.soldQty : item.quantity) || 0));
-    });
-  });
+  const recordSettledTotal = getRecordedSettledQuantity(product, settlementRecords);
 
   const rawSettledCount = Math.max(0, Number(product && product.settledCount || 0));
   const settledCount = Math.min(totalQuantity, Math.max(rawSettledCount, recordSettledTotal));
@@ -169,19 +188,22 @@ function reconcileDatabaseInventory(product, settlementRecords) {
 }
 
 function getRecordedSettledQuantity(product, settlementRecords) {
-  const productKeys = new Set([product && product._id, product && product.id]
+  const productKeys = [...new Set([product && product._id, product && product.id]
     .map((value) => String(value || "").trim())
-    .filter(Boolean));
-  return (settlementRecords || []).reduce((recordTotal, record) => {
-    const items = Array.isArray(record && record.settlementItems) ? record.settlementItems : [];
-    return recordTotal + items.reduce((itemTotal, item) => {
-      const itemKeys = [item && item.id, item && item.productId]
-        .map((value) => String(value || "").trim())
-        .filter(Boolean);
-      if (!itemKeys.some((key) => productKeys.has(key))) return itemTotal;
-      return itemTotal + Math.max(0, Number(item && (item.soldQty != null ? item.soldQty : item.quantity) || 0));
-    }, 0);
-  }, 0);
+    .filter(Boolean))];
+  if (!productKeys.length) return 0;
+
+  const index = getSettlementIndex(settlementRecords);
+  const seen = new Set();
+  let total = 0;
+  productKeys.forEach((key) => {
+    (index.get(key) || []).forEach((entry) => {
+      if (seen.has(entry.id)) return;
+      seen.add(entry.id);
+      total += entry.quantity;
+    });
+  });
+  return total;
 }
 
 module.exports = {
@@ -189,6 +211,7 @@ module.exports = {
   buildPendingSettlementItems,
   calcPayableAmount,
   fmt2,
+  getProductCoverImage,
   getRecordedSettledQuantity,
   reconcileDatabaseInventory
 };

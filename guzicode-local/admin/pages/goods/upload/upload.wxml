@@ -1,0 +1,267 @@
+<view class="upload-shell">
+  <view class="upload-page">
+    <view class="copy-product-banner">
+      <view class="copy-product-banner-icon">✦</view><view class="copy-product-banner-text"><view class="copy-product-banner-title">可一键复制已有谷子信息</view></view>
+      <button class="copy-product-button" bindtap="openCopyPopup">立即复制</button>
+    </view>
+
+    <view wx:if="{{copyPopupVisible}}" class="copy-product-popup">
+      <view class="copy-product-mask" bindtap="closeCopyPopup"></view>
+      <view class="copy-product-sheet">
+        <view class="copy-product-header"><view class="copy-product-title">选择要复制的谷子信息</view><view class="copy-product-close" bindtap="closeCopyPopup">×</view></view>
+        <view class="copy-product-search"><input value="{{copySearchKeyword}}" placeholder="搜索商品名称 / ID / IP / 角色 / 系列" bindinput="onCopySearchInput" /></view>
+        <scroll-view class="copy-product-list" scroll-y="true" lower-threshold="80" bindscrolltolower="loadMoreCopyProducts">
+          <view wx:if="{{copyLoading}}" class="copy-product-empty">正在加载商品列表...</view>
+          <view wx:elif="{{copyError}}" class="copy-product-empty"><view>商品列表加载失败</view><view class="copy-product-retry" bindtap="retryCopyProducts">重新加载</view></view>
+          <view wx:elif="{{!filteredCopyProducts.length}}" class="copy-product-empty">没有找到匹配商品</view>
+          <block wx:else>
+            <view wx:for="{{filteredCopyProducts}}" wx:key="_id" class="copy-product-item {{pendingCopyProductId === item._id ? 'copy-product-item--selected' : ''}}" data-id="{{item._id}}" bindtap="selectCopyProduct">
+              <view class="copy-product-radio"></view><image wx:if="{{item.coverImage}}" class="copy-product-image" src="{{item.coverImage}}" mode="aspectFill" /><view wx:else class="copy-product-image copy-product-image--empty">谷子</view>
+              <view class="copy-product-info"><view class="copy-product-name">{{item.copyTitle}}</view><view class="copy-product-meta">{{item.ip || '未设置 IP'}}</view><view class="copy-product-meta">库存 {{item.totalQuantity}} · ¥{{item.price}}</view></view>
+            </view>
+          </block>
+          <view wx:if="{{copyLoadingMore}}" class="copy-product-single-note">正在加载更多商品...</view>
+          <view wx:elif="{{!copyLoading && !copyHasMore && filteredCopyProducts.length}}" class="copy-product-single-note">已加载全部商品</view>
+        </scroll-view>
+        <view class="copy-product-single-note">一次只能选择一条谷子信息</view>
+        <button class="copy-product-confirm" bindtap="confirmCopyProduct" disabled="{{!pendingCopyProductId}}">确认复制</button>
+      </view>
+    </view>
+
+    <!-- 照片上传 -->
+    <view class="form-card">
+      <view class="card-label">商品照片 <text class="required">*</text></view>
+      <view class="photo-grid">
+        <block wx:for="{{form.images}}" wx:key="index">
+          <view class="photo-item photo-item--image {{draggingPhotoIndex === index ? 'photo-item--dragging' : ''}}" data-index="{{index}}" bindlongpress="onPhotoLongPress" catchtouchmove="onPhotoTouchMove" bindtouchend="onPhotoTouchEnd" bindtouchcancel="onPhotoTouchEnd">
+            <image class="photo-img" src="{{item}}" mode="aspectFill" bindtap="previewImage" data-index="{{index}}" />
+            <view wx:if="{{index === 0}}" class="photo-cover-tag">封面</view>
+            <view class="photo-delete-btn" data-index="{{index}}" catchtap="deletePhoto"></view>
+          </view>
+        </block>
+        <view wx:if="{{form.images.length < 9}}" class="photo-item photo-add" bindtap="choosePhoto">
+          <view class="photo-add-icon"></view>
+        </view>
+      </view>
+      <view class="photo-hint">{{form.images.length}} / 9 · 单张 ≤ 5M · 长按拖动排序</view>
+    </view>
+
+    <!-- 商品信息 -->
+    <view class="form-card">
+      <!-- 寄售用户（独占一行） -->
+      <view class="form-field">
+        <view class="card-label">寄售用户 <text class="required">*</text></view>
+        <view class="field-input picker-input" bindtap="openOwnerPopup">
+          <view class="owner-picker-content">
+            <text class="{{form.owner ? '' : 'is-placeholder'}}">{{form.owner || '请选择寄售用户'}}</text>
+          </view>
+          <view class="picker-arrow-btn"></view>
+        </view>
+        <view wx:if="{{form.owner}}" class="owner-selected-hint">点击可重新选择寄售用户</view>
+        <view wx:if="{{errors.owner}}" class="error-inline">{{errors.owner}}</view>
+      </view>
+
+      <view wx:if="{{ownerPopupVisible}}" class="owner-popup">
+        <view class="owner-popup-mask" bindtap="closeOwnerPopup"></view>
+        <view class="owner-popup-sheet">
+          <view class="owner-popup-handle"></view>
+          <view class="owner-popup-header">
+            <view class="owner-popup-action owner-popup-action--cancel" bindtap="closeOwnerPopup">取消</view>
+            <view class="owner-popup-title">选择寄售用户</view>
+            <view class="owner-popup-action owner-popup-action--confirm" bindtap="confirmOwnerSelection">确定</view>
+          </view>
+          <view class="owner-search-box">
+            <input
+              class="owner-search-input"
+              value="{{ownerSearchKeyword}}"
+              placeholder="搜索昵称"
+              placeholder-class="placeholder"
+              confirm-type="search"
+              bindinput="onOwnerSearchInput"
+            />
+          </view>
+          <scroll-view class="owner-popup-scroll" scroll-y="true">
+            <view wx:if="{{!ownerSearchKeyword && recentOwnerOptions.length}}" class="owner-section">
+              <view class="owner-section-title">最近选择</view>
+              <block wx:for="{{recentOwnerOptions}}" wx:key="userId">
+                <view class="owner-option {{pendingSelectedOwner === item.nickname ? 'owner-option--active' : ''}}" data-owner="{{item.nickname}}" bindtap="selectOwnerCandidate">
+                  <view class="owner-option-avatar">{{item.avatarText}}</view>
+                  <view class="owner-option-main">
+                    <view class="owner-option-top">
+                      <text class="owner-option-name">{{item.nickname}}</text>
+                      <text wx:if="{{item.rateText}}" class="owner-option-rate">{{item.rateText}}</text>
+                    </view>
+                    <view class="owner-option-meta">{{item.activeCount}} 件在售</view>
+                  </view>
+                  <view class="owner-option-check {{pendingSelectedOwner === item.nickname ? 'owner-option-check--active' : ''}}"></view>
+                </view>
+              </block>
+            </view>
+            <view class="owner-section">
+              <view class="owner-section-title">{{ownerSearchKeyword ? '搜索结果' : '全部用户'}}</view>
+              <block wx:if="{{filteredOwnerOptions.length}}">
+                <block wx:for="{{filteredOwnerOptions}}" wx:key="userId">
+                  <view class="owner-option {{pendingSelectedOwner === item.nickname ? 'owner-option--active' : ''}}" data-owner="{{item.nickname}}" bindtap="selectOwnerCandidate">
+                    <view class="owner-option-avatar">{{item.avatarText}}</view>
+                    <view class="owner-option-main">
+                      <view class="owner-option-top">
+                        <text class="owner-option-name">{{item.nickname}}</text>
+                        <text wx:if="{{item.rateText}}" class="owner-option-rate">{{item.rateText}}</text>
+                      </view>
+                      <view class="owner-option-meta">{{item.activeCount}} 件在售</view>
+                    </view>
+                    <view class="owner-option-check {{pendingSelectedOwner === item.nickname ? 'owner-option-check--active' : ''}}"></view>
+                  </view>
+                </block>
+              </block>
+              <view wx:else class="owner-empty">未找到匹配的用户昵称</view>
+            </view>
+          </scroll-view>
+        </view>
+      </view>
+
+      <view wx:if="{{ipPopupVisible}}" class="selection-popup">
+        <view class="selection-popup-mask" bindtap="closeIpPopup"></view>
+        <view class="selection-popup-sheet">
+          <view class="selection-popup-handle"></view>
+          <view class="selection-popup-header">
+            <view class="selection-popup-action" bindtap="closeIpPopup">取消</view>
+            <view class="selection-popup-title">选择 IP</view>
+            <view class="selection-popup-action selection-popup-action--confirm" bindtap="confirmIpSelection">确定</view>
+          </view>
+          <view class="selection-search-box"><input value="{{ipSearchKeyword}}" placeholder="搜索 IP 名称" placeholder-class="placeholder" bindinput="onIpSearchInput" /></view>
+          <scroll-view class="selection-popup-scroll" scroll-y="true">
+            <view class="selection-section-title">{{ipSearchKeyword ? '搜索结果' : '全部 IP'}}</view>
+            <block wx:if="{{filteredIpOptions.length}}">
+              <view wx:for="{{filteredIpOptions}}" wx:key="name" class="selection-option {{pendingSelectedIp === item.name ? 'selection-option--active' : ''}}" data-ip="{{item.name}}" bindtap="selectIpCandidate">
+                <view class="selection-option-avatar">{{item.initials}}</view>
+                <view class="selection-option-main"><view>{{item.name}}</view><text>{{item.goodsCount}} 件商品</text></view>
+                <view class="selection-option-check {{pendingSelectedIp === item.name ? 'selection-option-check--active' : ''}}"></view>
+              </view>
+            </block>
+            <view wx:else class="selection-empty">
+              <view>{{ipSearchKeyword ? '未找到匹配的 IP' : '暂无可选 IP'}}</view>
+              <button class="selection-empty-action" bindtap="goIpManagement">前往 IP 管理添加</button>
+            </view>
+          </scroll-view>
+        </view>
+      </view>
+
+      <!-- IP + 角色 并排 -->
+      <view class="field-row">
+        <view class="field-col">
+          <view class="card-label">IP <text class="required">*</text></view>
+          <view class="field-input picker-input" bindtap="openIpPopup">
+            <text class="field-input-text {{form.ip ? '' : 'placeholder'}}">{{form.ip || '请选择 IP'}}</text>
+            <view class="picker-arrow-btn"></view>
+          </view>
+          <view wx:if="{{errors.ip}}" class="error-inline">{{errors.ip}}</view>
+        </view>
+        <view class="field-col">
+          <view class="card-label">角色 <text class="required">*</text></view>
+          <view class="field-input">
+            <input class="field-input-text" placeholder="角色名称" placeholder-class="placeholder" maxlength="30" value="{{form.role}}" bindinput="onFieldInput" data-field="role" />
+          </view>
+          <view wx:if="{{errors.role}}" class="error-inline">{{errors.role}}</view>
+        </view>
+      </view>
+
+      <!-- 系列（独占一行） -->
+      <view class="form-field">
+        <view class="card-label">系列 <text class="required">*</text></view>
+        <view class="field-input">
+          <input class="field-input-text" placeholder="输入系列名称" placeholder-class="placeholder" maxlength="30" value="{{form.series}}" bindinput="onFieldInput" data-field="series" />
+        </view>
+        <view wx:if="{{errors.series}}" class="error-inline">{{errors.series}}</view>
+      </view>
+
+      <!-- 类型（独占一行） -->
+      <view class="form-field">
+        <view class="card-label">类型 <text class="required">*</text></view>
+        <view class="field-dropdown {{activeDropdown === 'type' ? 'field-dropdown--active' : ''}}" bindtap="toggleDropdown" data-key="type">
+          <text class="field-dropdown-text">{{form.type}}</text>
+          <text class="field-dropdown-arrow {{activeDropdown === 'type' ? 'field-dropdown-arrow--up' : ''}}">▼</text>
+        </view>
+        <view wx:if="{{activeDropdown === 'type'}}" class="dropdown-panel">
+          <view class="dropdown-panel-mask" bindtap="closeDropdown"></view>
+          <view class="dropdown-panel-content">
+            <view class="dropdown-option {{form.type === item ? 'dropdown-option--active' : ''}}" wx:for="{{typeOptions}}" wx:key="index" data-value="{{item}}" bindtap="onTypeSelect">
+              <text>{{item}}</text>
+              <text wx:if="{{form.type === item}}" class="dropdown-check">✓</text>
+            </view>
+          </view>
+        </view>
+        <view wx:if="{{form.type === '自定义'}}" class="custom-wrap">
+          <view class="field-input">
+            <input class="field-input-text" placeholder="请输入自定义类型" placeholder-class="placeholder" maxlength="30" value="{{form.customType}}" bindinput="onFieldInput" data-field="customType" />
+          </view>
+          <view wx:if="{{errors.customType}}" class="error-inline">{{errors.customType}}</view>
+        </view>
+      </view>
+
+      <!-- 数量 + 价格 并排 -->
+      <view class="field-row">
+        <view class="field-col">
+          <view class="card-label">数量 <text class="required">*</text></view>
+          <view class="field-input">
+            <input class="field-input-text" type="number" placeholder="数量" placeholder-class="placeholder" value="{{form.totalQuantity}}" bindinput="onFieldInput" data-field="totalQuantity" />
+          </view>
+          <view wx:if="{{errors.totalQuantity}}" class="error-inline">{{errors.totalQuantity}}</view>
+        </view>
+        <view class="field-col">
+          <view class="card-label">价格 <text class="required">*</text></view>
+          <view class="field-input">
+            <input class="field-input-text" type="digit" placeholder="价格" placeholder-class="placeholder" value="{{form.price}}" bindinput="onFieldInput" data-field="price" />
+          </view>
+          <view wx:if="{{errors.price}}" class="error-inline">{{errors.price}}</view>
+        </view>
+      </view>
+
+      <!-- 质量（独占一行） -->
+      <view class="form-field">
+        <view class="card-label">质量 <text class="required">*</text></view>
+        <view class="seg-row">
+          <view class="seg-item {{form.quality === 'flaw' ? 'seg-item--active' : ''}}" data-value="flaw" bindtap="chooseQuality">有瑕</view>
+          <view class="seg-item {{form.quality === 'clean' ? 'seg-item--active' : ''}}" data-value="clean" bindtap="chooseQuality">无暇</view>
+        </view>
+        <view wx:if="{{errors.quality}}" class="error-inline">{{errors.quality}}</view>
+      </view>
+
+      <!-- 购买记录（独占一行） -->
+      <view class="form-field">
+        <view class="card-label">购买记录 <text class="required">*</text></view>
+        <view class="seg-row">
+          <view class="seg-item {{form.purchaseRecord === '有' ? 'seg-item--active' : ''}}" data-value="有" bindtap="choosePurchaseRecord">有</view>
+          <view class="seg-item {{form.purchaseRecord === '无' ? 'seg-item--active' : ''}}" data-value="无" bindtap="choosePurchaseRecord">无</view>
+        </view>
+        <view wx:if="{{errors.purchaseRecord}}" class="error-inline">{{errors.purchaseRecord}}</view>
+      </view>
+
+      <!-- 商品状态（独占一行） -->
+      <view class="form-field">
+        <view class="card-label">商品状态 <text class="required">*</text></view>
+        <view class="seg-row">
+          <view class="seg-item {{form.status === 'down' ? 'seg-item--active' : ''}}" data-value="down" bindtap="chooseStatus">已下架</view>
+          <view class="seg-item {{form.status === 'up' ? 'seg-item--active' : ''}}" data-value="up" bindtap="chooseStatus">已上架</view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 备注 -->
+    <view class="form-card">
+      <view class="card-label-row">
+        <view class="card-label">备注</view>
+        <view class="char-count">{{form.remark.length}} / 200</view>
+      </view>
+      <view class="textarea-wrap">
+        <textarea class="remark-textarea" placeholder="可填写瑕疵、包装、到货说明" placeholder-class="placeholder" maxlength="200" value="{{form.remark}}" bindinput="onFieldInput" data-field="remark"></textarea>
+      </view>
+      <view wx:if="{{errors.remark}}" class="error-inline">{{errors.remark}}</view>
+    </view>
+
+    <!-- 提交按钮 -->
+    <view class="submit-wrap">
+      <button class="submit-btn" bindtap="handleSubmit">保存</button>
+    </view>
+  </view>
+</view>

@@ -1,7 +1,11 @@
 {
   "description": "谷圈星社小程序",
   "packOptions": {
-    "ignore": [],
+    "ignore": [
+      { "type": "folder", "value": "server" },
+      { "type": "folder", "value": "tests" },
+      { "type": "folder", "value": "database" }
+    ],
     "include": []
   },
   "setting": {

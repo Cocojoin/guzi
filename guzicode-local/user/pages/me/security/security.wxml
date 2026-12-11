@@ -1,0 +1,39 @@
+<view class="u-page u-page--compact security-page">
+  <view class="u-content">
+    <view wx:if="{{loading}}" class="security-loading">账号信息加载中...</view>
+    <view wx:else class="u-card security-card">
+      <view class="security-item">
+        <view class="security-icon">♙</view>
+        <view class="security-body">
+          <view class="security-title">账号信息</view>
+          <view class="security-desc">登录账号：{{user.account}}</view>
+        </view>
+      </view>
+
+      <view class="security-line"></view>
+
+      <view class="security-item">
+        <view class="security-icon security-icon--wechat">◉</view>
+        <view class="security-body">
+          <view class="security-title">微信绑定</view>
+          <view class="security-desc">{{user.isWechatBound ? '已绑定微信' : '未绑定微信'}}</view>
+        </view>
+        <view
+          class="security-action {{binding || user.isWechatBound ? 'security-action--disabled' : ''}}"
+          bindtap="bindWechat"
+        >{{binding ? '处理中' : (user.isWechatBound ? '已绑定' : '去绑定')}}</view>
+      </view>
+
+      <view class="security-line"></view>
+
+      <view class="security-item" bindtap="goPassword">
+        <view class="security-icon">▣</view>
+        <view class="security-body">
+          <view class="security-title">{{user.hasPassword ? '修改密码' : '设置密码'}}</view>
+          <view class="security-desc">{{user.hasPassword ? '定期修改密码，保护账号安全' : '设置后可使用账号密码登录'}}</view>
+        </view>
+        <view class="security-chevron">›</view>
+      </view>
+    </view>
+  </view>
+</view>

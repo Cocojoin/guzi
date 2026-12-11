@@ -34,9 +34,12 @@ Page({
     products: [],
     roleOptions: ["角色"],
     seriesOptions: ["系列"],
+    typeOptions: ["类型"],
     roleIndex: 0,
     seriesIndex: 0,
+    typeIndex: 0,
     activeDropdown: "",
+    showBackToTop: false,
     emptyTitle: "暂无商品",
     emptyDesc: "",
     error: false
@@ -58,7 +61,7 @@ Page({
       ip,
       keyword,
       pageTitle: navTitle,
-      searchPlaceholder: mode === "search" ? "搜索 IP / 角色 / 系列名" : "搜索角色 / 系列名"
+      searchPlaceholder: "搜索角色 / IP / 系列 / 标题"
     });
 
     wx.setNavigationBarTitle({ title: navTitle });
@@ -75,6 +78,13 @@ Page({
     });
   },
 
+  onPageScroll(event) {
+    const showBackToTop = Number(event.scrollTop || 0) > 160;
+    if (showBackToTop !== this.data.showBackToTop) {
+      this.setData({ showBackToTop });
+    }
+  },
+
   async loadProducts() {
     if (!this.data.hasLoaded) {
       this.setData({ loading: true, error: false });
@@ -86,7 +96,7 @@ Page({
         .map((rawItem) => {
           const built = buildProductCard(rawItem);
           const roleSeriesTitle = (rawItem.role && rawItem.series)
-            ? `${rawItem.role} · ${rawItem.series}`
+            ? `${rawItem.role}${rawItem.series}`
             : (built.title || "未命名商品");
           const ipInfo = (rawItem.role && rawItem.ip)
             ? `${rawItem.role} · ${rawItem.ip}`
@@ -95,7 +105,7 @@ Page({
             ...built,
             ipInitial: String(rawItem.ip || "").trim().slice(0, 1) || "谷",
             roleInitial: String(rawItem.role || "").trim().slice(0, 1) || "",
-            displayTitle: roleSeriesTitle,
+            displayTitle: built.displayTitle || roleSeriesTitle,
             displayType: built.typeLabel || "小卡",
             displayIpInfo: ipInfo,
             originalTitle: rawItem.title || ""
@@ -115,8 +125,10 @@ Page({
         allProducts,
         roleOptions: uniqueOptions(allProducts, "role", "角色"),
         seriesOptions: uniqueOptions(allProducts, "series", "系列"),
+        typeOptions: uniqueOptions(allProducts, "displayType", "类型"),
         roleIndex: 0,
         seriesIndex: 0,
+        typeIndex: 0,
         loading: false,
         hasLoaded: true,
         error: false
@@ -136,19 +148,45 @@ Page({
 
   applyFilters() {
     const keyword = String(this.data.keyword || "").trim().toLowerCase();
-    const role = this.data.roleOptions[this.data.roleIndex];
-    const series = this.data.seriesOptions[this.data.seriesIndex];
+    const current = {
+      role: this.data.roleOptions[this.data.roleIndex] || "角色",
+      series: this.data.seriesOptions[this.data.seriesIndex] || "系列",
+      type: this.data.typeOptions[this.data.typeIndex] || "类型"
+    };
+    const matchesKeyword = (item) => {
+      if (!keyword) return true;
+      return [item.ip, item.role, item.series, item.title, item.displayType]
+        .join("|")
+        .toLowerCase()
+        .includes(keyword);
+    };
+    const matchesFilters = (item, exceptKey = "") => {
+      if (!matchesKeyword(item)) return false;
+      if (exceptKey !== "role" && current.role !== "角色" && item.role !== current.role) return false;
+      if (exceptKey !== "series" && current.series !== "系列" && item.series !== current.series) return false;
+      if (exceptKey !== "type" && current.type !== "类型" && item.displayType !== current.type) return false;
+      return true;
+    };
+    const buildOptions = (key, label) => {
+      const candidates = this.data.allProducts.filter((item) => matchesFilters(item, key));
+      const options = uniqueOptions(candidates, key === "type" ? "displayType" : key, label);
+      const selected = current[key];
+      const nextIndex = options.indexOf(selected);
+      return { options, index: nextIndex >= 0 ? nextIndex : 0 };
+    };
+    const roleState = buildOptions("role", "角色");
+    const seriesState = buildOptions("series", "系列");
+    const typeState = buildOptions("type", "类型");
 
+    const role = roleState.options[roleState.index];
+    const series = seriesState.options[seriesState.index];
+    const type = typeState.options[typeState.index];
     const products = this.data.allProducts.filter((item) => {
+      if (!matchesKeyword(item)) return false;
       if (role !== "角色" && item.role !== role) return false;
       if (series !== "系列" && item.series !== series) return false;
-      if (!keyword) return true;
-
-      const searchFields = this.data.mode === "search"
-        ? [item.ip, item.role, item.series]
-        : [item.role, item.series];
-
-      return searchFields.join("|").toLowerCase().includes(keyword);
+      if (type !== "类型" && item.displayType !== type) return false;
+      return true;
     });
 
     let emptyTitle = "暂无商品";
@@ -161,6 +199,12 @@ Page({
     }
 
     this.setData({
+      roleOptions: roleState.options,
+      seriesOptions: seriesState.options,
+      typeOptions: typeState.options,
+      roleIndex: roleState.index,
+      seriesIndex: seriesState.index,
+      typeIndex: typeState.index,
       products,
       emptyTitle,
       emptyDesc
@@ -170,6 +214,8 @@ Page({
   onSearchInput(event) {
     this.setData({
       keyword: event.detail.value
+    }, () => {
+      this.applyFilters();
     });
   },
 
@@ -212,10 +258,16 @@ Page({
     this.setData({
       roleIndex: 0,
       seriesIndex: 0,
+      typeIndex: 0,
       activeDropdown: ""
     }, () => {
       this.applyFilters();
     });
+  },
+
+  scrollToTop() {
+    this.closeDropdown();
+    wx.pageScrollTo({ scrollTop: 0, duration: 300 });
   },
 
   goBack() {

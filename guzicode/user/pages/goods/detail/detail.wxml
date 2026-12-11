@@ -48,7 +48,7 @@
       <view class="contact-icon">客</view>
       <view class="contact-main">
         <view class="section-title contact-title">联系客服</view>
-        <view class="contact-desc">咨询商品详情、申请对光验货、售后都找客服</view>
+        <view class="contact-desc">咨询谷子情况、查看对光视频</view>
       </view>
       <view class="contact-action">
         <button class="contact-btn" open-type="contact">联系</button>

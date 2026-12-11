@@ -1,0 +1,93 @@
+{
+  "pages": [
+    "pages/startup/startup",
+    "auth/pages/entry/entry",
+    "auth/pages/login/login",
+    "auth/pages/register/register",
+    "auth/pages/profile/profile",
+    "user/pages/goods/list/list",
+    "user/pages/goods/ip-index/ip-index",
+    "user/pages/goods/search/search",
+    "user/pages/goods/ip-list/ip-list",
+    "user/pages/goods/detail/detail",
+    "user/pages/me/index/index",
+    "user/pages/me/security/security",
+    "user/pages/me/password/password",
+    "user/pages/consignment/home/home",
+    "user/pages/consignment/intro/intro",
+    "user/pages/consignment/list/list",
+    "user/pages/consignment/upload/upload",
+    "user/pages/consignment/sold/sold",
+    "user/pages/consignment/settled/settled",
+    "user/pages/consignment/settlement-detail/settlement-detail"
+  ],
+  "subPackages": [
+    {
+      "root": "admin",
+      "name": "admin",
+      "pages": [
+        "pages/goods/list/list",
+        "pages/goods/detail/detail",
+        "pages/goods/upload/upload",
+        "pages/goods/edit/edit",
+        "pages/goods/batch-status/batch-status",
+        "pages/goods/batch-sold/batch-sold",
+        "pages/goods/batch-links/batch-links",
+        "pages/goods/batch-upload/batch-upload",
+        "pages/stats/stats",
+        "pages/users/users",
+        "pages/users/pending-analysis/pending-analysis",
+        "pages/settings/settings",
+        "pages/settings/shop-channels/shop-channels",
+        "pages/settings/shop-channels/editor/editor",
+        "pages/settings/ip-groups/ip-groups",
+        "pages/settings/ip-groups/detail/detail",
+        "pages/settings/ip-groups/assign/assign",
+        "pages/settings/operation-log/operation-log",
+        "pages/settings/data-backup/data-backup",
+        "pages/settings/export-data/export-data"
+      ]
+    },
+    {
+      "root": "promotion",
+      "name": "promotion",
+      "pages": [
+        "pages/center/center",
+        "pages/goods/goods",
+        "pages/report/report"
+      ]
+    }
+  ],
+  "window": {
+    "navigationBarTitleText": "谷圈星社",
+    "navigationBarBackgroundColor": "#F7FCFF",
+    "navigationBarTextStyle": "black",
+    "navigationStyle": "default",
+    "backgroundColor": "#F7FCFF",
+    "backgroundTextStyle": "light"
+  },
+  "tabBar": {
+    "custom": true,
+    "color": "#9AA6BB",
+    "selectedColor": "#6D69D8",
+    "backgroundColor": "#FFFFFF",
+    "borderStyle": "white",
+    "list": [
+      {
+        "pagePath": "user/pages/goods/list/list",
+        "text": "商品",
+        "iconPath": "assets/customer-icons/nav-product.png",
+        "selectedIconPath": "assets/customer-icons/nav-product-active.png"
+      },
+      {
+        "pagePath": "user/pages/me/index/index",
+        "text": "我的",
+        "iconPath": "assets/customer-icons/nav-mine.png",
+        "selectedIconPath": "assets/customer-icons/nav-mine-active.png"
+      }
+    ]
+  },
+  "style": "v2",
+  "lazyCodeLoading": "requiredComponents",
+  "sitemapLocation": "sitemap.json"
+}

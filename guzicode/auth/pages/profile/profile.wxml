@@ -19,9 +19,11 @@
 
     <view class="form-card">
       <view class="avatar-card">
-        <view class="avatar-box">
-          <view class="avatar-icon">{{avatarText}}</view>
-        </view>
+        <button class="avatar-box" open-type="chooseAvatar" bindchooseavatar="onChooseAvatar" aria-label="选择头像">
+          <image wx:if="{{avatarUrl}}" class="avatar-image" src="{{avatarUrl}}" mode="aspectFill"></image>
+          <view wx:else class="avatar-icon">{{avatarText}}</view>
+        </button>
+        <view class="avatar-tip">选填，仅支持 JPG、PNG，最大 5MB</view>
       </view>
 
       <view class="form-item">
@@ -29,6 +31,7 @@
         <view class="form-field {{errors.nickname ? 'form-field--error' : ''}}">
           <input
             class="field-input"
+            type="nickname"
             placeholder="请输入昵称"
             placeholder-class="field-placeholder"
             value="{{nickname}}"

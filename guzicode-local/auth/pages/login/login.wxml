@@ -1,0 +1,84 @@
+<view class="auth-shell auth-shell--login">
+  <view class="auth-content">
+    <view class="decor">
+      <view class="decor-star" style="left: 60rpx; top: 192rpx;"></view>
+      <view class="decor-dot" style="right: 76rpx; top: 176rpx;"></view>
+      <view class="decor-star" style="right: 168rpx; top: 456rpx;"></view>
+    </view>
+
+    <view class="brand-block">
+      <view class="brand-mark">✦</view>
+      <view class="brand-title">谷圈星社</view>
+      <view class="brand-subtitle">收集热爱，也让喜欢流转起来</view>
+    </view>
+
+    <view class="form-card">
+      <form bindsubmit="handleLogin">
+        <view class="card-title">欢迎回来</view>
+        <view class="card-subtitle">登录后查看你的寄售与收藏</view>
+
+        <view class="form-item">
+          <text class="form-label">账号</text>
+          <view class="form-field {{errors.account ? 'form-field--error' : ''}}">
+            <view class="input-icon input-icon--user"><view></view></view>
+            <input
+              class="field-input"
+              name="account"
+              placeholder="请输入账号"
+              placeholder-class="field-placeholder"
+              value="{{form.account}}"
+              bindinput="onAccountInput"
+              bindblur="onAccountBlur"
+            />
+          </view>
+          <view wx:if="{{errors.account}}" class="error-text">{{errors.account}}</view>
+        </view>
+
+        <view class="form-item">
+          <text class="form-label">密码</text>
+          <view class="form-field {{errors.password ? 'form-field--error' : ''}}">
+            <view class="input-icon input-icon--lock"><view></view></view>
+            <input
+              class="field-input"
+              name="password"
+              placeholder="请输入密码"
+              placeholder-class="field-placeholder"
+              password="{{!passwordVisible}}"
+              value="{{form.password}}"
+              bindinput="onPasswordInput"
+              bindblur="onPasswordBlur"
+            />
+            <view class="field-action" bindtap="togglePassword">
+              <image
+                class="field-action-icon"
+                src="/assets/customer-icons/{{passwordVisible ? 'password-show' : 'password-hide'}}.svg"
+                mode="aspectFit"
+              />
+            </view>
+          </view>
+          <view wx:if="{{errors.password}}" class="error-text">{{errors.password}}</view>
+        </view>
+
+        <button class="submit-btn" style="width: 100%; margin: 0; padding: 0; box-sizing: border-box;" formType="submit" loading="{{submitting}}" disabled="{{submitting}}">
+          登录
+        </button>
+
+        <view class="login-register-link">
+          <text>还没有账号？</text>
+          <text class="login-register-action" bindtap="goRegister">立即注册</text>
+        </view>
+
+        <view class="other-login-title"><text></text><view>其他方式登录</view><text></text></view>
+        <view class="wechat-login-shortcut" bindtap="goWechatLogin">
+          <view class="wechat-logo"><view class="wechat-logo-bubble wechat-logo-bubble--back"></view><view class="wechat-logo-bubble wechat-logo-bubble--front"></view></view>
+        </view>
+      </form>
+    </view>
+
+    <view class="guest-card" bindtap="continueAsGuest">
+      <view class="guest-spark">✦<text>✦</text></view>
+      <view class="guest-copy"><view>先逛逛再说吧</view><text>不登录也可以浏览商品和内容哦</text></view>
+      <view class="guest-arrow"></view>
+    </view>
+  </view>
+</view>

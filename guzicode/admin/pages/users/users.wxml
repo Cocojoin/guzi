@@ -38,7 +38,7 @@
     <!-- 从统计页进入的待结算用户列表 -->
     <block wx:if="{{currentView === 'settlementUsers'}}">
       <view class="pending-users-summary">
-        <image src="/assets/stats-images/settlement-calendar.png" mode="aspectFit" />
+        <image src="/admin/assets/stats-images/settlement-calendar.png" mode="aspectFit" />
         <view class="pending-users-label">待结算金额 <text>?</text></view>
         <view class="pending-users-amount">¥{{pendingTotalAmount}}</view>
         <view class="pending-users-meta">{{pendingTotalUsers}}位用户 · {{pendingTotalGoods}}件商品 · {{pendingTotalOrders}}笔订单</view>
@@ -563,6 +563,7 @@
       </view>
       <view class="nav-label">商品</view>
     </view>
+    <view class="nav-item" bindtap="goPromotion"><view class="nav-icon"><image class="nav-icon-image" src="/assets/nav-icons/promotion.svg" mode="aspectFit" /></view><view class="nav-label">推广</view></view>
     <view class="nav-item {{currentView === 'settlementUsers' ? '' : 'nav-item--active'}}" bindtap="goUsers">
       <view class="nav-icon">
         <image class="nav-icon-image" src="{{currentView === 'settlementUsers' ? '/assets/nav-icons/user.svg' : '/assets/nav-icons/user-active.svg'}}" mode="aspectFit" />

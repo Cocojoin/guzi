@@ -1,169 +1,133 @@
 const productsRepository = require("../../../../utils/productsRepository");
 const { buildProductCard } = require("../../../../utils/productPresentation");
-const { debounce } = require("../../../../utils/debounce");
+const { selectLatestListingDay } = require("../../../../utils/newArrivals");
+const session = require("../../../../utils/session");
+const { withAuthRedirect } = require("../../../../utils/authRedirect");
 const { buildShareAppMessage, buildShareTimeline, enableShareMenus } = require("../../../../utils/share");
 
-const BANNER_LIMIT = 3;
-
-function formatDateValue(value) {
-  if (!value) return 0;
-  const time = new Date(value).getTime();
-  return Number.isNaN(time) ? 0 : time;
+function tone(index) {
+  return ["pink", "purple", "blue", "green", "orange"][index % 5];
 }
 
-function getInitials(text) {
-  const value = String(text || "").trim();
-  if (!value) return "IP";
-
-  if (/^[A-Za-z0-9]/.test(value)) {
-    return value.replace(/[^A-Za-z0-9]/g, "").slice(0, 2).toUpperCase() || "IP";
-  }
-
-  return value.slice(0, 1).toUpperCase();
+function initials(value) {
+  return String(value || "IP").trim().slice(0, 1) || "IP";
 }
 
-function getTone(index) {
-  const tones = ["pink", "purple", "blue", "green", "orange"];
-  return tones[index % tones.length];
-}
-
-function getBannerTag(latestTime) {
-  const now = new Date();
-  const latest = latestTime ? new Date(latestTime) : null;
-  if (!latest || Number.isNaN(latest.getTime())) {
-    return "最新上新";
-  }
-
-  const isToday = now.getFullYear() === latest.getFullYear()
-    && now.getMonth() === latest.getMonth()
-    && now.getDate() === latest.getDate();
-
-  return isToday ? "今日上新" : "最新上新";
-}
-
-function buildIpSummaries(products) {
+function summarize(products) {
   const map = new Map();
-
-  products.forEach((item) => {
-    const ip = String(item.ip || "").trim();
+  products.forEach((product) => {
+    const ip = String(product.ip || "").trim();
     if (!ip) return;
-
-    const role = String(item.role || "").trim();
-    const latestTime = Math.max(formatDateValue(item.updatedAt), formatDateValue(item.createdAt));
-    const current = map.get(ip) || {
-      ip,
-      saleCount: 0,
-      roles: new Set(),
-      latestTime: 0
-    };
-
-    current.saleCount += Math.max(0, Number(item.remainingCount || 0));
-    if (role) {
-      current.roles.add(role);
-    }
-    current.latestTime = Math.max(current.latestTime, latestTime);
-    map.set(ip, current);
+    const row = map.get(ip) || { ip, roles: new Set(), saleCount: 0, latest: 0 };
+    if (product.role) row.roles.add(product.role);
+    row.saleCount += Math.max(0, Number(product.remainingCount || 0));
+    row.latest = Math.max(
+      row.latest,
+      new Date(product.updatedAt || 0).getTime() || 0,
+      new Date(product.createdAt || 0).getTime() || 0
+    );
+    map.set(ip, row);
   });
-
   return [...map.values()]
-    .map((item, index) => ({
-      ip: item.ip,
-      saleCount: item.saleCount,
-      roleCount: item.roles.size,
-      latestTime: item.latestTime,
-      initials: getInitials(item.ip),
-      tone: getTone(index),
-      bannerTag: getBannerTag(item.latestTime)
+    .map((row, index) => ({
+      ...row,
+      roleCount: row.roles.size,
+      initials: initials(row.ip),
+      tone: tone(index)
     }))
-    .sort((left, right) => {
-      if (right.latestTime !== left.latestTime) return right.latestTime - left.latestTime;
-      if (right.saleCount !== left.saleCount) return right.saleCount - left.saleCount;
-      return left.ip.localeCompare(right.ip, "zh-Hans-CN");
-    });
+    .sort((left, right) => right.latest - left.latest);
 }
 
 Page({
   data: {
     loading: true,
-    hasLoaded: false,
+    loadError: "",
     ipSummaries: [],
-    bannerItems: [],
-    bannerCurrent: 0
+    shortcutIps: [],
+    leftProducts: [],
+    rightProducts: [],
+    showBackToTop: false
   },
 
   onLoad() {
-    this.openIp = debounce(this.openIp.bind(this), 500);
     enableShareMenus();
   },
 
   onShow() {
-    const tabBar = typeof this.getTabBar === "function" ? this.getTabBar() : null;
+    const tabBar = this.getTabBar && this.getTabBar();
     if (tabBar) tabBar.setData({ selected: 0 });
     this.loadProducts();
   },
 
-  onPullDownRefresh() {
-    this.loadProducts().finally(() => {
-      wx.stopPullDownRefresh();
-    });
+  onPageScroll(event) {
+    const show = Number(event.scrollTop || 0) > 160;
+    if (show !== this.data.showBackToTop) this.setData({ showBackToTop: show });
   },
 
   async loadProducts() {
-    if (!this.data.hasLoaded) {
-      this.setData({ loading: true });
-    }
-
+    this.setData({ loading: true, loadError: "" });
     try {
-      const rawProducts = await productsRepository.getAllProducts();
-      const products = rawProducts
-        .map(buildProductCard)
-        .filter((item) => item.displayStatus === "up");
-
-      const ipSummaries = buildIpSummaries(products);
+      const homeData = await productsRepository.getHomeProducts();
+      const products = homeData.products.map(buildProductCard).filter((item) => item.displayStatus === "up");
+      const ips = summarize(homeData.summaries.map(buildProductCard).filter((item) => item.displayStatus === "up"));
+      const latest = selectLatestListingDay(products).products.map((item) => ({
+        id: item.id || item._id,
+        picture: item.picture,
+        displayTitle: item.displayTitle || item.title,
+        priceText: item.priceText,
+        remainingCount: item.remainingCount,
+        ipInitial: initials(item.ip),
+        roleInitial: initials(item.role)
+      }));
       this.setData({
-        ipSummaries,
-        bannerItems: ipSummaries.slice(0, BANNER_LIMIT),
         loading: false,
-        hasLoaded: true
+        ipSummaries: ips,
+        shortcutIps: ips.slice(0, 7),
+        leftProducts: latest.filter((item, index) => index % 2 === 0),
+        rightProducts: latest.filter((item, index) => index % 2 === 1)
       });
     } catch (error) {
-      console.error("IP分类页加载失败:", error);
-      this.setData({ loading: false, hasLoaded: true });
-      wx.showToast({ title: "加载失败，请重试", icon: "none" });
+      console.error("商品首页加载失败:", error);
+      this.setData({
+        loading: false,
+        loadError: String(error.userMessage || error.message || "数据服务调用失败")
+      });
     }
+  },
+
+  retryLoadProducts() {
+    this.loadProducts();
+  },
+
+  scrollToTop() {
+    wx.pageScrollTo({ scrollTop: 0, duration: 300 });
   },
 
   goSearch() {
-    wx.navigateTo({
-      url: `/user/pages/goods/search/search`
-    });
-  },
-
-  onBannerChange(event) {
-    this.setData({
-      bannerCurrent: Number(event.detail.current || 0)
-    });
+    wx.navigateTo({ url: "/user/pages/goods/search/search" });
   },
 
   openIp(event) {
     const ip = event.currentTarget.dataset.ip;
-    if (!ip) return;
+    if (ip) wx.navigateTo({ url: `/user/pages/goods/ip-list/ip-list?mode=ip&ip=${encodeURIComponent(ip)}` });
+  },
 
-    wx.navigateTo({
-      url: `/user/pages/goods/ip-list/ip-list?mode=ip&ip=${encodeURIComponent(ip)}`
-    });
+  openAllIps() {
+    wx.navigateTo({ url: "/user/pages/goods/ip-index/ip-index" });
+  },
+
+  openProduct(event) {
+    const id = event.currentTarget.dataset.id;
+    if (!id) return;
+    const detail = `/user/pages/goods/detail/detail?id=${encodeURIComponent(id)}`;
+    wx.navigateTo({ url: session.getSession() ? detail : withAuthRedirect("/auth/pages/entry/entry", detail) });
   },
 
   onShareAppMessage() {
-    return buildShareAppMessage({
-      title: "谷圈星社 | 发现正在上架的谷子好物",
-      path: "/user/pages/goods/list/list"
-    });
+    return buildShareAppMessage({ title: "谷圈星社 | 商品记录", path: "/user/pages/goods/list/list" });
   },
 
   onShareTimeline() {
-    return buildShareTimeline({
-      title: "谷圈星社 | 发现正在上架的谷子好物"
-    });
+    return buildShareTimeline({ title: "谷圈星社 | 商品记录" });
   }
 });

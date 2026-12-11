@@ -110,9 +110,17 @@ Page({
         title: "备份完成",
         icon: "success"
       });
-      setTimeout(() => {
-        openDocument(meta.filePath).catch(() => {});
-      }, 300);
+      wx.setClipboardData({ data: meta.filePath });
+      wx.showModal({
+        title: "备份文件已生成",
+        content: `文件路径已复制到剪贴板：\n${meta.filePath}`,
+        showCancel: false,
+        success: () => {
+          openDocument(meta.filePath, "txt").catch((error) => {
+            console.warn("backup file preview unavailable:", error);
+          });
+        }
+      });
     } catch (error) {
       console.error("run backup error:", error);
       wx.hideLoading();

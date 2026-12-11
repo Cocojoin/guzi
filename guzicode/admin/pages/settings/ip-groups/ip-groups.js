@@ -33,7 +33,7 @@ Page({
       return;
     }
 
-    const sysInfo = wx.getSystemInfoSync();
+    const sysInfo = wx.getWindowInfo ? wx.getWindowInfo() : wx.getSystemInfoSync();
     const menuBtn = wx.getMenuButtonBoundingClientRect();
     const statusBarHeight = sysInfo.statusBarHeight || 20;
     const capGap = menuBtn ? (menuBtn.top - statusBarHeight) * 2 : 8;

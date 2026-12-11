@@ -18,6 +18,7 @@ const POSTER_CARD_WIDTH = 510;
 const POSTER_PADDING = 38;
 const POSTER_FIRST_PAGE_LIMIT = 4;
 const POSTER_NEXT_PAGE_LIMIT = 6;
+let productOwnerLinksMigrationPromise = null;
 
 function fmt2(value) {
   return Number(value || 0).toFixed(2);
@@ -369,9 +370,6 @@ Page({
     });
     this.bindNetworkStatus();
     await this.loadUsersFromDb();
-    this.migrateProductOwnerLinks().catch((e) => {
-      console.warn("migrateProductOwnerLinks skipped:", e && e.message);
-    });
     const keyword = String(options.keyword || "").trim();
     if (keyword) {
       this.setData({ userListKeyword: keyword });
@@ -379,6 +377,14 @@ Page({
     }
     await this.restoreViewFromOptions(options);
     this.setData({ _onLoadCompleted: true });
+    if (this.data.currentView === "userList" && !wx.getStorageSync("adminProductOwnerLinksMigrationDone")) {
+      setTimeout(() => {
+        if (!this.data._pageAlive || this.data.currentView !== "userList" || productOwnerLinksMigrationPromise) return;
+        productOwnerLinksMigrationPromise = this.migrateProductOwnerLinks(this.data.users)
+          .catch((e) => { console.warn("migrateProductOwnerLinks skipped:", e && e.message); })
+          .finally(() => { productOwnerLinksMigrationPromise = null; });
+      }, 1200);
+    }
   },
 
   onUnload() {
@@ -497,12 +503,14 @@ Page({
     if (this.data.pageError) this.setData({ pageError: "" });
   },
 
-  async migrateProductOwnerLinks() {
+  async migrateProductOwnerLinks(existingUsers = []) {
+    const migrationKey = "adminProductOwnerLinksMigrationDone";
+    if (wx.getStorageSync(migrationKey)) return;
     try {
-      const [users, products] = await Promise.all([
-        usersRepository.listUsers(),
-        this.fetchAll(PRODUCTS_COLLECTION)
-      ]);
+      const users = Array.isArray(existingUsers) ? existingUsers : [];
+      const products = await dataAccessService.fetchAll(PRODUCTS_COLLECTION, {
+        fields: { _id: true, ownerUserId: true, owner: true }
+      });
       const idsByAccount = {};
       const idsByNickname = {};
       users.forEach((u) => {
@@ -512,7 +520,10 @@ Page({
         if (nickname) idsByNickname[nickname] = [...(idsByNickname[nickname] || []), u._id];
       });
       const targets = products.filter((p) => !p.ownerUserId && p.owner);
-      if (!targets.length) return;
+      if (!targets.length) {
+        wx.setStorageSync(migrationKey, true);
+        return;
+      }
       await Promise.all(
         targets.map((p) => {
           const owner = String(p.owner || "").trim();
@@ -528,13 +539,14 @@ Page({
           });
         })
       );
+      wx.setStorageSync(migrationKey, true);
     } catch (e) {
       throw e;
     }
   },
 
-  async fetchAll(collectionName, where = null) {
-    return dataAccessService.fetchAll(collectionName, { where });
+  async fetchAll(collectionName, where = null, fields = null) {
+    return dataAccessService.fetchAll(collectionName, { where, fields });
   },
 
   async fetchSettlementRecordsForUser(user) {
@@ -614,9 +626,11 @@ Page({
       };
       this.setData({ users, userSummary, selectedUserIds, loadingUsers: false, usersLoaded: true });
       this.applyRoleFilter();
-      this.refreshUserStats().catch((error) => {
-        console.warn("refreshUserStats skipped:", error && error.message);
-      });
+      if (!["userList", "settlementUsers"].includes(this.data.currentView)) {
+        this.refreshUserStats().catch((error) => {
+          console.warn("refreshUserStats skipped:", error && error.message);
+        });
+      }
     } catch (e) {
       this.setData({ loadingUsers: false });
       this.handlePageError(e, "用户数据加载失败");
@@ -684,12 +698,53 @@ Page({
 
   async refreshUserStats() {
     const [products, settlementRecords] = await Promise.all([
-      productsRepository.getAllProducts(),
-      this.fetchAll(SETTLEMENT_RECORDS_COLLECTION)
+      productsRepository.getProductListProducts(),
+      this.fetchAll(SETTLEMENT_RECORDS_COLLECTION, null, {
+        _id: true, userId: true, userAccount: true, userNickname: true,
+        items: true, actualIncome: true, gross: true, commission: true,
+        payable: true, createdAt: true, date: true, settlementItems: true
+      })
     ]);
-    const users = (this.data.users || []).map((user) => {
-      const matched = products.filter((p) => productBelongsToUser(p, user));
-      const userSettlementRecords = settlementRecords.filter((record) => String(record.userId || "") === String(user.id || ""));
+    const sourceUsers = this.data.users || [];
+    const productsByUser = new Map(sourceUsers.map((user) => [String(user.id || user._id || ""), []]));
+    const usersByOwner = new Map();
+    const usersById = new Map();
+    sourceUsers.forEach((user) => {
+      const userId = String(user.id || user._id || "");
+      if (userId) usersById.set(userId, user);
+      [user.nickname || user.name, user.account, user.id || user._id].forEach((value) => {
+        const key = normalizeText(value);
+        if (!key) return;
+        const owners = usersByOwner.get(key) || new Map();
+        owners.set(userId, user);
+        usersByOwner.set(key, owners);
+      });
+    });
+    (products || []).forEach((product) => {
+      const ownerUserId = normalizeText(product.ownerUserId);
+      const owner = normalizeText(product.owner);
+      const matchedUsers = ownerUserId
+        ? [usersById.get(ownerUserId)].filter(Boolean)
+        : Array.from((usersByOwner.get(owner) || new Map()).values());
+      matchedUsers.forEach((user) => {
+        const id = String(user.id || user._id || "");
+        const list = productsByUser.get(id);
+        if (list) list.push(product);
+      });
+    });
+    const settlementsByUser = new Map();
+    (settlementRecords || []).forEach((record) => {
+      const id = String(record.userId || "");
+      if (!id) return;
+      const list = settlementsByUser.get(id) || [];
+      list.push(record);
+      settlementsByUser.set(id, list);
+    });
+
+    const users = sourceUsers.map((user) => {
+      const userId = String(user.id || user._id || "");
+      const matched = productsByUser.get(userId) || [];
+      const userSettlementRecords = settlementsByUser.get(userId) || [];
       const goodsCount = matched.reduce((s, p) => s + Number(p.totalQuantity || 0), 0);
       // 与统计页和待结算明细共用同一回算逻辑。不能直接读取 soldCount：
       // 历史结算记录可能已提交但商品库存字段尚未同步，直接读取会把已结算商品再次算作待结算。
@@ -744,8 +799,8 @@ Page({
     try {
       this.clearPageError();
       const [products, settlementRecords] = await Promise.all([
-        productsRepository.getAllProducts({ forceRefresh: true }),
-        this.fetchAll(SETTLEMENT_RECORDS_COLLECTION)
+        productsRepository.getAllProducts(),
+        this.fetchAll(SETTLEMENT_RECORDS_COLLECTION, null, { _id: true, settlementItems: true })
       ]);
       const users = this.data.users || [];
       const usersById = new Map();
@@ -854,7 +909,9 @@ Page({
       return;
     }
 
-    const settledRecords = await this.fetchAll(SETTLEMENT_RECORDS_COLLECTION, { userId: currentUser.id });
+    const settledRecords = await this.fetchAll(SETTLEMENT_RECORDS_COLLECTION, { userId: currentUser.id }, {
+      _id: true, items: true
+    });
     const settledGoodsCount = settledRecords.reduce((sum, item) => sum + Number(item.items || 0), 0);
     const mergedUser = {
       ...latestUser,
@@ -973,7 +1030,7 @@ Page({
     if (!user) return;
     try {
       const [products, settledRecords] = await Promise.all([
-        productsRepository.getAllProducts({ forceRefresh: true }),
+        productsRepository.getAllProducts(),
         this.fetchSettlementRecordsForUser(user)
       ]);
       const pendingItems = products
@@ -1156,8 +1213,8 @@ Page({
     const user = this.data.currentUser;
     if (!user) return;
     const [allProducts, settlementRecords] = await Promise.all([
-      productsRepository.getAllProducts({ forceRefresh: true }),
-      this.fetchAll(SETTLEMENT_RECORDS_COLLECTION)
+      productsRepository.getAllProducts(),
+      this.fetchAll(SETTLEMENT_RECORDS_COLLECTION, null, { _id: true, settlementItems: true })
     ]);
     const products = allProducts.filter((p) => productBelongsToUser(p, user));
     // 按 _id 去重，避免重复显示
@@ -1923,8 +1980,8 @@ Page({
     try {
       this.clearPageError();
       const [products, settlementRecords] = await Promise.all([
-        productsRepository.getAllProducts({ forceRefresh: true }),
-        this.fetchAll(SETTLEMENT_RECORDS_COLLECTION)
+        productsRepository.getAllProducts(),
+        this.fetchAll(SETTLEMENT_RECORDS_COLLECTION, null, { _id: true, settlementItems: true })
       ]);
       const soldItems = products
         .filter((product) => productBelongsToUser(product, user) && Array.isArray(product.soldBatches) && product.soldBatches.length > 0)
@@ -3356,6 +3413,9 @@ Page({
   },
   goGoods() {
     navigateAdminRoot("/admin/pages/goods/list/list");
+  },
+  goPromotion() {
+    navigateAdminRoot("/promotion/pages/center/center");
   },
   goUsers() {
     // 待结算流程复用了用户页路由。同一路由下不能依赖 redirectTo，

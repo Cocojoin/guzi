@@ -2,13 +2,12 @@
 
 .auth-shell {
   min-height: 100vh;
-  /* 80rpx 在 375px 设计宽度下为 40px，注册内容整体上移。 */
-  padding-top: calc(120rpx + env(safe-area-inset-top));
+  padding-top: calc(126rpx + env(safe-area-inset-top));
   padding-right: 32rpx;
   padding-bottom: 48rpx;
   padding-left: 32rpx;
   box-sizing: border-box;
-  overflow: hidden;
+  overflow: visible;
   background:
     radial-gradient(circle at top left, rgba(255, 215, 230, 0.5), transparent 22%),
     radial-gradient(circle at right 25%, rgba(201, 194, 255, 0.5), transparent 20%),
@@ -22,6 +21,7 @@
 .auth-content {
   animation: softFadeIn 0.42s ease-out both;
   position: relative;
+  top: 60px;
 }
 
 /* 装饰星星和圆点 */
@@ -211,3 +211,4 @@
     transform: translateY(0);
   }
 }
+

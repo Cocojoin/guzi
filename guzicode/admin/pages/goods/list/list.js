@@ -149,8 +149,8 @@ Page({
     statusLabels: ["商品状态", "已上架", "已下架", "已售出", "已结算"],
     roleOptions: ["全部角色"],
     roleIndex: 0,
-    ipOptions: ["全部 IP"],
-    ipIndex: 0,
+    typeOptions: ["全部类型"],
+    typeIndex: 0,
     searchText: "",
     inputText: "",
     activeDropdown: "",
@@ -158,7 +158,9 @@ Page({
     selectedIds: [],
     allSelectableChecked: false,
     deleteModalVisible: false,
-    deletingProducts: false
+    deletingProducts: false,
+    settlementReconciling: false,
+    settlementLoadError: ""
   },
 
   onLoad(options = {}) {
@@ -166,6 +168,10 @@ Page({
     this._filteredProducts = [];
     this._coverCache = new Map();
     this._coverLoading = new Set();
+    this._filterSignature = "";
+    this._visibleCount = LIST_PAGE_SIZE;
+    this._refreshOnShow = false;
+    this._productLoadToken = 0;
     this.handleCardTap = debounce(this.handleCardTap.bind(this), 500);
     this.handleBatchDelete = debounce(this.handleBatchDelete.bind(this), 800);
     this.handleBatchUp = debounce(this.handleBatchUp.bind(this), 800);
@@ -173,6 +179,7 @@ Page({
     this.handleOpenCreate = debounce(this.handleOpenCreate.bind(this), 500);
     this.goStats = debounce(this.goStats.bind(this), 500);
     this.goGoods = debounce(this.goGoods.bind(this), 500);
+    this.goPromotion = debounce(this.goPromotion.bind(this), 500);
     this.goUsers = debounce(this.goUsers.bind(this), 500);
     this.goSettings = debounce(this.goSettings.bind(this), 500);
     
@@ -186,7 +193,7 @@ Page({
     if (idx >= 0) {
       this.setData({ statusIndex: idx });
     }
-    const sysInfo = wx.getSystemInfoSync();
+    const sysInfo = wx.getWindowInfo ? wx.getWindowInfo() : wx.getSystemInfoSync();
     const menuBtn = wx.getMenuButtonBoundingClientRect();
     const statusBarHeight = sysInfo.statusBarHeight || 20;
     const capGap = menuBtn ? (menuBtn.top - statusBarHeight) * 2 : 8;
@@ -201,24 +208,80 @@ Page({
       wx.reLaunch({ url: "/auth/pages/entry/entry" });
       return;
     }
+    // Returning from the background should keep the current list and scroll
+    // position. Pages that can change products request a refresh explicitly.
+    if (this.data.hasLoaded && !this._refreshOnShow) return;
+    this._refreshOnShow = false;
     await this.loadProducts();
   },
 
   async loadProducts() {
-    this.setData({ loading: true, loadError: "" });
+    const loadToken = ++this._productLoadToken;
+    this.setData({
+      loading: true,
+      loadError: "",
+      multiSelect: false,
+      selectedIds: [],
+      settlementReconciling: true,
+      settlementLoadError: ""
+    });
     try {
-      const [consignmentUsers, productItems, settlementRecords] = await Promise.all([
-        usersRepository.listConsignmentUsers().catch((error) => {
-          console.warn("consignment users load failed; products will still render", error);
-          return [];
-        }),
-        productsRepository.getProductListProducts(),
-        dataAccessService.fetchAll(SETTLEMENT_RECORDS_COLLECTION)
-      ]);
+      const productItems = await productsRepository.getProductListProducts();
+      if (loadToken !== this._productLoadToken) return;
+      this._lastProductItems = productItems;
+      this._lastConsignmentUsers = [];
+      this._lastSettlementRecords = [];
+      this.renderProductItems(productItems, [], []);
+      if (!productItems.length) {
+        this.setData({ settlementReconciling: false });
+        return;
+      }
+      await this.loadProductSupportData(loadToken, productItems);
+    } catch (error) {
+      const loadError = String(
+        (error && (error.userMessage || error.message || error.errMsg))
+        || "商品数据加载失败"
+      );
+      this.setData({ loading: false, hasLoaded: true, loadError, settlementReconciling: false });
+      wx.showToast({ title: loadError, icon: "none" });
+    }
+  },
+
+  async loadProductSupportData(loadToken, productItems) {
+    const [usersResult, settlementsResult] = await Promise.allSettled([
+      usersRepository.listConsignmentUsers(),
+      dataAccessService.fetchAll(SETTLEMENT_RECORDS_COLLECTION, {
+        fields: { _id: true, settlementItems: true }
+      })
+    ]);
+    if (loadToken !== this._productLoadToken) return;
+
+    const consignmentUsers = usersResult.status === "fulfilled" ? usersResult.value : [];
+    if (usersResult.status === "rejected") {
+      console.warn("consignment users load failed; displaying stored owner names", usersResult.reason);
+    }
+    this._lastConsignmentUsers = consignmentUsers;
+
+    if (settlementsResult.status === "fulfilled") {
+      this._lastSettlementRecords = settlementsResult.value;
+      this.renderProductItems(productItems, consignmentUsers, settlementsResult.value);
+      this.setData({ settlementReconciling: false, settlementLoadError: "" });
+      return;
+    }
+
+    console.warn("settlement status reconciliation failed:", settlementsResult.reason);
+    this.renderProductItems(productItems, consignmentUsers, []);
+    this.setData({
+      settlementReconciling: false,
+      settlementLoadError: "结算状态核对失败，批量操作已暂停。点击此处重试。"
+    });
+  },
+
+  renderProductItems(productItems, consignmentUsers, settlementRecords) {
       const rawProducts = buildDisplayProducts(productItems, consignmentUsers, settlementRecords);
       const selectedOwner = this.data.ownerOptions[this.data.ownerIndex] || "全部用户";
       const selectedRole = this.data.roleOptions[this.data.roleIndex] || "全部角色";
-      const selectedIp = this.data.ipOptions[this.data.ipIndex] || "全部 IP";
+      const selectedType = this.data.typeOptions[this.data.typeIndex] || "全部类型";
       const ownerPool = [
         ...consignmentUsers.map((item) => String(item.nickname || "").trim()).filter(Boolean),
         ...rawProducts.map((item) => String(item.owner || "").trim()).filter(Boolean)
@@ -230,9 +293,9 @@ Page({
       const roleOptions = ["全部角色"].concat(sortOptionValues(rolePool));
       const roleIndex = Math.max(0, roleOptions.indexOf(selectedRole));
 
-      const ipPool = rawProducts.map((item) => String(item.ip || "").trim()).filter(Boolean);
-      const ipOptions = ["全部 IP"].concat(sortOptionValues(ipPool));
-      const ipIndex = Math.max(0, ipOptions.indexOf(selectedIp));
+      const typePool = rawProducts.map((item) => String(item.typeLabel || "").trim()).filter(Boolean);
+      const typeOptions = ["全部类型"].concat(sortOptionValues(typePool));
+      const typeIndex = Math.max(0, typeOptions.indexOf(selectedType));
 
       const selectedIds = this.data.selectedIds.filter((id) => rawProducts.some((item) => item.id === id));
 
@@ -242,8 +305,8 @@ Page({
         ownerIndex,
         roleOptions,
         roleIndex,
-        ipOptions,
-        ipIndex,
+        typeOptions,
+        typeIndex,
         selectedIds,
         loading: false,
         hasLoaded: true
@@ -252,18 +315,32 @@ Page({
         // 可能读取到旧的“角色 / IP”占位值，把全部商品错误过滤掉。
         this.applyFilters();
       });
+  },
 
+  async loadSettlementRecords(loadToken, productItems, consignmentUsers) {
+    try {
+      const settlementRecords = await dataAccessService.fetchAll(SETTLEMENT_RECORDS_COLLECTION, {
+        fields: { _id: true, settlementItems: true }
+      });
+      if (loadToken !== this._productLoadToken) return;
+      this._lastSettlementRecords = settlementRecords;
+      this.renderProductItems(productItems, consignmentUsers, settlementRecords);
+      this.setData({ settlementReconciling: false, settlementLoadError: "" });
     } catch (error) {
-      const loadError = String(
-        (error && (error.userMessage || error.message || error.errMsg))
-        || "商品数据加载失败"
-      );
-      this.setData({ loading: false, hasLoaded: true, loadError });
-      wx.showToast({
-        title: loadError,
-        icon: "none"
+      if (loadToken !== this._productLoadToken) return;
+      console.warn("settlement status reconciliation failed:", error);
+      this.setData({
+        settlementReconciling: false,
+        settlementLoadError: "结算状态核对失败，批量操作已暂停。点击此处重试。"
       });
     }
+  },
+
+  retrySettlementRecords() {
+    if (this.data.settlementReconciling || !this._lastProductItems) return;
+    const loadToken = ++this._productLoadToken;
+    this.setData({ settlementReconciling: true, settlementLoadError: "" });
+    this.loadSettlementRecords(loadToken, this._lastProductItems, this._lastConsignmentUsers || []);
   },
 
   retryLoadProducts() {
@@ -273,22 +350,46 @@ Page({
   applyFilters() {
     const keyword = this.data.searchText.trim().toLowerCase();
     const hasKeyword = Boolean(keyword);
-    const owner = this.data.ownerOptions[this.data.ownerIndex];
-    const status = STATUS_OPTIONS[this.data.statusIndex].value;
-    const role = this.data.roleOptions[this.data.roleIndex];
-    const ip = this.data.ipOptions[this.data.ipIndex];
+    const searchMatchedProducts = this.buildSearchMatchedProducts(this._allProducts || [], keyword);
+    const ownerPool = searchMatchedProducts.map((item) => String(item.owner || "").trim()).filter(Boolean);
+    const rolePool = searchMatchedProducts.map((item) => String(item.role || "").trim()).filter(Boolean);
+    const typePool = searchMatchedProducts.map((item) => String(item.typeLabel || "").trim()).filter(Boolean);
+    const statusValues = new Set(searchMatchedProducts.map((item) => item.displayStatus));
+    const ownerOptions = ["全部用户"].concat(sortOptionValues(ownerPool));
+    const roleOptions = ["全部角色"].concat(sortOptionValues(rolePool));
+    const typeOptions = ["全部类型"].concat(sortOptionValues(typePool));
+    const statusLabels = STATUS_OPTIONS
+      .filter((item) => item.value === "all" || statusValues.has(item.value))
+      .map((item) => item.label);
+    const currentOwner = this.data.ownerOptions[this.data.ownerIndex];
+    const currentStatusLabel = this.data.statusLabels[this.data.statusIndex];
+    const currentRole = this.data.roleOptions[this.data.roleIndex];
+    const currentType = this.data.typeOptions[this.data.typeIndex];
+    const owner = ownerOptions.includes(currentOwner) ? currentOwner : "全部用户";
+    const statusLabel = statusLabels.includes(currentStatusLabel) ? currentStatusLabel : statusLabels[0];
+    const role = roleOptions.includes(currentRole) ? currentRole : "全部角色";
+    const type = typeOptions.includes(currentType) ? currentType : "全部类型";
+    const status = STATUS_OPTIONS.find((item) => item.label === statusLabel).value;
+
+    this.setData({
+      ownerOptions,
+      ownerIndex: Math.max(0, ownerOptions.indexOf(owner)),
+      statusLabels,
+      statusIndex: Math.max(0, statusLabels.indexOf(statusLabel)),
+      roleOptions,
+      roleIndex: Math.max(0, roleOptions.indexOf(role)),
+      typeOptions,
+      typeIndex: Math.max(0, typeOptions.indexOf(type))
+    });
 
     const filteredProducts = (this._allProducts || [])
       .filter((item) => {
         if (owner !== "全部用户" && item.owner !== owner) return false;
         if (status !== "all" && item.displayStatus !== status) return false;
         if (role !== "全部角色" && item.role !== role) return false;
-        if (ip !== "全部 IP" && item.ip !== ip) return false;
+        if (type !== "全部类型" && item.typeLabel !== type) return false;
         if (!hasKeyword) return true;
-        return [item.title, item.role, item.series, item.ip, item.owner, item.ownerRaw, item.id]
-          .join("|")
-          .toLowerCase()
-          .includes(keyword);
+        return searchMatchedProducts.includes(item);
       })
       .map((item) => {
         // 批量管理支持选择所有状态，删除与状态流转规则在具体操作页校验。
@@ -307,13 +408,21 @@ Page({
       selectableIds.length && selectableIds.every((id) => this.data.selectedIds.includes(id))
     );
 
+    // Keep the same window of products when returning from details or changing
+    // batch selections. A new search/filter intentionally starts at page one.
+    const filterSignature = JSON.stringify([keyword, owner, status, role, type]);
+    if (filterSignature !== this._filterSignature) {
+      this._filterSignature = filterSignature;
+      this._visibleCount = LIST_PAGE_SIZE;
+    }
     this._filteredProducts = filteredProducts;
-    this.renderFilteredProducts(LIST_PAGE_SIZE, allSelectableChecked);
+    this.renderFilteredProducts(this._visibleCount, allSelectableChecked);
   },
 
   renderFilteredProducts(visibleCount, allSelectableChecked = this.data.allSelectableChecked) {
     const allItems = this._filteredProducts || [];
     const nextCount = Math.min(Math.max(Number(visibleCount) || LIST_PAGE_SIZE, LIST_PAGE_SIZE), allItems.length);
+    this._visibleCount = Math.max(LIST_PAGE_SIZE, nextCount);
     this.setData({
       filteredProducts: allItems.slice(0, nextCount),
       filteredTotalCount: allItems.length,
@@ -332,35 +441,35 @@ Page({
     if (!pending.length) return;
 
     pending.forEach((item) => this._coverLoading.add(item.docId));
-    let cursor = 0;
-    const worker = async () => {
-      while (cursor < pending.length) {
-        const item = pending[cursor];
-        cursor += 1;
+    try {
+      const covers = await productsRepository.getProductCoversByDocIds(pending.map((item) => item.docId));
+      const updates = {};
+      await Promise.all(pending.map(async (item) => {
+        const source = covers.get(item.docId) || "";
+        let coverImage = source;
         try {
-          const source = await productsRepository.getProductCoverByDocId(item.docId);
-          const coverImage = source ? await persistBase64Image(source, item.docId) : "";
-          this._coverCache.set(item.docId, coverImage);
-          const allTarget = (this._filteredProducts || []).find((product) => product.docId === item.docId);
-          if (allTarget) allTarget.coverImage = coverImage;
-          const visibleIndex = this.data.filteredProducts.findIndex((product) => product.docId === item.docId);
-          if (visibleIndex >= 0 && coverImage) {
-            this.setData({ [`filteredProducts[${visibleIndex}].coverImage`]: coverImage });
-          }
+          coverImage = source ? await persistBase64Image(source, item.docId) : "";
         } catch (error) {
-          console.warn("商品封面加载失败", item.docId, error);
-          this._coverCache.set(item.docId, "");
-        } finally {
-          this._coverLoading.delete(item.docId);
+          console.warn("商品封面缓存失败", item.docId, error);
         }
-      }
-    };
-    await Promise.all([worker(), worker(), worker()]);
+        this._coverCache.set(item.docId, coverImage);
+        const allTarget = (this._filteredProducts || []).find((product) => product.docId === item.docId);
+        const visibleIndex = this.data.filteredProducts.findIndex((product) => product.docId === item.docId);
+        if (allTarget) allTarget.coverImage = coverImage;
+        if (visibleIndex >= 0) updates[`filteredProducts[${visibleIndex}].coverImage`] = coverImage;
+      }));
+      if (Object.keys(updates).length) this.setData(updates);
+    } catch (error) {
+      console.warn("商品封面批量加载失败", error);
+      pending.forEach((item) => this._coverCache.set(item.docId, ""));
+    } finally {
+      pending.forEach((item) => this._coverLoading.delete(item.docId));
+    }
   },
 
   onReachBottom() {
     if (!this.data.hasMoreProducts) return;
-    this.renderFilteredProducts(this.data.filteredProducts.length + LIST_PAGE_SIZE);
+    this.renderFilteredProducts(this._visibleCount + LIST_PAGE_SIZE);
   },
 
   onSearchInput(event) {
@@ -382,6 +491,21 @@ Page({
     }, () => this.applyFilters());
   },
 
+  buildSearchMatchedProducts(products, keyword) {
+    const normalizedKeyword = String(keyword || "").trim().toLowerCase();
+    if (!normalizedKeyword) return products;
+    return products.filter((item) => [
+      item.title,
+      item.role,
+      item.series,
+      item.ip,
+      item.typeLabel,
+      item.owner,
+      item.ownerRaw,
+      item.id
+    ].join("|").toLowerCase().includes(normalizedKeyword));
+  },
+
   toggleDropdown(event) {
     const key = event.currentTarget.dataset.key;
     this.setData({
@@ -400,7 +524,7 @@ Page({
     if (key === "owner") nextData.ownerIndex = idx;
     if (key === "status") nextData.statusIndex = idx;
     if (key === "role") nextData.roleIndex = idx;
-    if (key === "ip") nextData.ipIndex = idx;
+    if (key === "type") nextData.typeIndex = idx;
     this.setData(nextData, () => this.applyFilters());
   },
 
@@ -411,6 +535,11 @@ Page({
         selectedIds: [],
         allSelectableChecked: false
       }, () => this.applyFilters());
+      return;
+    }
+
+    if (this.data.settlementReconciling || this.data.settlementLoadError) {
+      wx.showToast({ title: "请先完成结算状态核对", icon: "none" });
       return;
     }
 
@@ -430,9 +559,11 @@ Page({
     wx.navigateTo({
       url: `/admin/pages/goods/detail/detail?id=${id}`
     });
+    this._refreshOnShow = true;
   },
 
   toggleSelectionById(id) {
+    if (this.data.settlementReconciling || this.data.settlementLoadError) return;
     const target = (this._filteredProducts || []).find((item) => item.id === id);
     if (!target || !target.selectable) {
       wx.showToast({
@@ -455,6 +586,7 @@ Page({
   },
 
   toggleSelectAll() {
+    if (this.data.settlementReconciling || this.data.settlementLoadError) return;
     const selectableIds = (this._filteredProducts || []).filter((item) => item.selectable).map((item) => item.id);
     if (!selectableIds.length) {
       wx.showToast({
@@ -546,6 +678,7 @@ Page({
     wx.navigateTo({
       url: `/admin/pages/goods/batch-status/batch-status?ids=${this.data.selectedIds.join(",")}`
     });
+    this._refreshOnShow = true;
   },
 
   getSelectedProducts() {
@@ -679,12 +812,14 @@ Page({
           wx.navigateTo({
             url: "/admin/pages/goods/upload/upload"
           });
+          this._refreshOnShow = true;
           return;
         }
 
         wx.navigateTo({
           url: "/admin/pages/goods/batch-upload/batch-upload"
         });
+        this._refreshOnShow = true;
       }
     });
   },
@@ -695,6 +830,10 @@ Page({
 
   goGoods() {
     navigateAdminRoot("/admin/pages/goods/list/list");
+  },
+
+  goPromotion() {
+    navigateAdminRoot("/promotion/pages/center/center");
   },
 
   goUsers() {

@@ -1,7 +1,11 @@
 {
   "description": "谷圈星社小程序",
   "packOptions": {
-    "ignore": [],
+    "ignore": [
+      { "type": "folder", "value": "guzicode/server" },
+      { "type": "folder", "value": "guzicode/tests" },
+      { "type": "folder", "value": "guzicode/database" }
+    ],
     "include": []
   },
   "setting": {

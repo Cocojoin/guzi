@@ -95,25 +95,28 @@
 }
 
 .goods-list {
-  display: flex;
-  flex-direction: column;
-  gap: 16rpx;
+  display: block;
+  column-count: 2;
+  column-gap: 20rpx;
 }
 
 .goods-card {
-  display: flex;
-  gap: 20rpx;
-  padding: 22rpx;
-  align-items: center;
+  min-width: 0;
+  display: block;
+  width: 100%;
+  margin: 0 0 20rpx;
+  padding: 18rpx 18rpx 20rpx;
+  border-radius: 28rpx;
+  box-sizing: border-box;
+  overflow: hidden;
+  break-inside: avoid;
 }
 
 .goods-thumb {
-  width: 140rpx;
-  height: 140rpx;
+  width: 100%;
+  height: 260rpx;
   border-radius: 20rpx;
-  overflow: hidden;
-  flex: 0 0 140rpx;
-  background: linear-gradient(135deg, #eef3fb, #dde7f5);
+  flex: none;
 }
 
 .goods-img,
@@ -132,28 +135,56 @@
 }
 
 .goods-body {
-  min-width: 0;
-  flex: 1;
+  position: relative;
+  min-height: 104rpx;
+  padding: 14rpx 4rpx 0;
+  box-sizing: border-box;
 }
 
 .goods-title {
-  color: #2a3c54;
-  font-size: 30rpx;
-  font-weight: 900;
-  line-height: 1.3;
+  display: -webkit-box;
+  overflow: hidden;
+  max-height: 74rpx;
+  color: #263b59;
+  font-size: 29rpx;
+  line-height: 1.28;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .goods-meta {
+  display: inline-flex;
   margin-top: 12rpx;
-  color: #8b97ad;
+  padding: 5rpx 18rpx;
+  border-radius: 999rpx;
+  background: #edf3ff;
+  color: #5575a8;
   font-size: 24rpx;
-  font-weight: 600;
-  line-height: 1.4;
+  line-height: 1.35;
 }
 
 .goods-price {
   margin-top: 12rpx;
-  color: #ef4a6f;
-  font-size: 36rpx;
-  font-weight: 900;
+  color: #f36c9b;
+  font-size: 32rpx;
+  line-height: 1;
+}
+
+.goods-bottom-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10rpx;
+  margin-top: 14rpx;
+}
+
+.goods-bottom-row .goods-meta {
+  flex-shrink: 0;
+  margin: 0;
+}
+
+/* Keep the card content readable on narrow screens while preserving the
+ * staggered two-column product layout. */
+.goods-card .goods-body {
+  min-width: 0;
 }

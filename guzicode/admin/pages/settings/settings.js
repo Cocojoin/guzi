@@ -75,13 +75,6 @@ Page({
         iconText: "IP"
       },
       {
-        key: "shop-channels",
-        title: "购买店铺",
-        subtitle: "配置商品详情页「在哪里买」",
-        accentClass: "setting-icon--peach",
-        iconText: "店"
-      },
-      {
         key: "operation-log",
         title: "操作日志",
         subtitle: "操作记录、异常行为追溯",
@@ -102,20 +95,6 @@ Page({
         accentClass: "setting-icon--mint",
         iconText: "导"
       },
-      {
-        key: "inventory-audit",
-        title: "库存校验",
-        subtitle: "检查售出、结算与剩余库存",
-        accentClass: "setting-icon--amber",
-        iconText: "验"
-      },
-      {
-        key: "missing-settlement-audit",
-        title: "缺失结算检查",
-        subtitle: "查找已结算但没有结算明细的商品",
-        accentClass: "setting-icon--red",
-        iconText: "缺"
-      }
     ],
     auditingInventory: false
   },
@@ -123,6 +102,7 @@ Page({
   onLoad() {
     this.goStats = debounce(this.goStats.bind(this), 500);
     this.goGoods = debounce(this.goGoods.bind(this), 500);
+    this.goPromotion = debounce(this.goPromotion.bind(this), 500);
     this.goUsers = debounce(this.goUsers.bind(this), 500);
     this.goSettings = debounce(this.goSettings.bind(this), 500);
     this.openSettingDetail = debounce(this.openSettingDetail.bind(this), 500);
@@ -166,6 +146,10 @@ Page({
     navigateAdminRoot("/admin/pages/goods/list/list");
   },
 
+  goPromotion() {
+    navigateAdminRoot("/promotion/pages/center/center");
+  },
+
   goUsers() {
     navigateAdminRoot("/admin/pages/users/users");
   },
@@ -176,14 +160,6 @@ Page({
 
   openSettingDetail(event) {
     const { key } = event.currentTarget.dataset;
-    if (key === "inventory-audit") {
-      this.runInventoryAudit();
-      return;
-    }
-    if (key === "missing-settlement-audit") {
-      this.runMissingSettlementAudit();
-      return;
-    }
     const routeMap = {
       "ip-groups": "/admin/pages/settings/ip-groups/ip-groups",
       "shop-channels": "/admin/pages/settings/shop-channels/shop-channels",

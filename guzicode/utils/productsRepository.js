@@ -3,9 +3,20 @@ const { appendSoldBatch, settleSoldBatches, settleSpecificSoldBatch } = require(
 const dataAccessService = require("./dataAccessService");
 
 const FULL_LIST_CACHE_TTL = 60 * 1000;
+const PRODUCT_LIST_CACHE_TTL = 30 * 1000;
+const IP_SUMMARY_CACHE_TTL = 30 * 1000;
+const IP_SUMMARY_FIELDS = {
+  ip: true,
+  role: true,
+  status: true,
+  totalQuantity: true,
+  soldCount: true,
+  settledCount: true
+};
 const PRODUCT_LIST_FIELDS = {
   _id: true,
   id: true,
+  title: true,
   ownerUserId: true,
   owner: true,
   role: true,
@@ -28,6 +39,14 @@ const PRODUCT_LIST_FIELDS = {
 let fullListCache = null;
 let fullListCacheAt = 0;
 let fullListRequest = null;
+let productListCache = null;
+let productListCacheAt = 0;
+let productListRequest = null;
+let productListGeneration = 0;
+let ipSummaryCache = null;
+let ipSummaryCacheAt = 0;
+let ipSummaryRequest = null;
+let ipSummaryGeneration = 0;
 
 function cloneProducts(items) {
   return Array.isArray(items) ? items.map((item) => ({ ...item })) : [];
@@ -55,46 +74,180 @@ function setCachedFullList(items) {
   fullListCacheAt = Date.now();
 }
 
+function invalidateIpSummaryCache() {
+  ipSummaryCache = null;
+  ipSummaryCacheAt = 0;
+  ipSummaryRequest = null;
+  ipSummaryGeneration += 1;
+}
+
 function invalidateFullListCache() {
   fullListCache = null;
   fullListCacheAt = 0;
   fullListRequest = null;
+  productListCache = null;
+  productListCacheAt = 0;
+  productListRequest = null;
+  productListGeneration += 1;
+  invalidateIpSummaryCache();
 }
 
 function upsertCachedProducts(items) {
-  if (!fullListCache || !Array.isArray(items) || !items.length) {
-    return;
-  }
+  if (!Array.isArray(items) || !items.length) return;
+  invalidateIpSummaryCache();
+  const upsert = (source, project = (item) => item) => {
+    const cacheMap = new Map(source.map((item) => [String(item._id || item.id || ""), item]));
+    items.forEach((item) => {
+      const key = String(item && (item._id || item.id) || "");
+      if (!key) return;
+      cacheMap.set(key, { ...(cacheMap.get(key) || {}), ...project(item) });
+    });
+    return Array.from(cacheMap.values());
+  };
 
-  const cacheMap = new Map(fullListCache.map((item) => [String(item._id || item.id || ""), item]));
-  items.forEach((item) => {
-    const key = String(item && (item._id || item.id) || "");
-    if (!key) {
-      return;
-    }
-    cacheMap.set(key, { ...item });
-  });
-  fullListCache = Array.from(cacheMap.values());
-  fullListCacheAt = Date.now();
+  if (Array.isArray(fullListCache)) {
+    fullListCache = upsert(fullListCache);
+    fullListCacheAt = Date.now();
+  }
+  if (Array.isArray(productListCache)) {
+    productListCache = upsert(productListCache, (item) => {
+      const projected = {};
+      Object.keys(PRODUCT_LIST_FIELDS).forEach((key) => {
+        if (Object.prototype.hasOwnProperty.call(item || {}, key)) projected[key] = item[key];
+      });
+      return projected;
+    });
+    productListCacheAt = Date.now();
+  }
 }
 
 function removeCachedProductsByDocIds(docIds) {
-  if (!fullListCache || !Array.isArray(docIds) || !docIds.length) {
-    return;
-  }
+  if (!Array.isArray(docIds) || !docIds.length) return;
+  invalidateIpSummaryCache();
   const deletedSet = new Set(docIds.map((item) => String(item || "").trim()).filter(Boolean));
-  fullListCache = fullListCache.filter((item) => !deletedSet.has(String(item._id || "").trim()));
-  fullListCacheAt = Date.now();
+  if (Array.isArray(fullListCache)) {
+    fullListCache = fullListCache.filter((item) => !deletedSet.has(String(item._id || "").trim()));
+    fullListCacheAt = Date.now();
+  }
+  if (Array.isArray(productListCache)) {
+    productListCache = productListCache.filter((item) => !deletedSet.has(String(item._id || "").trim()));
+    productListCacheAt = Date.now();
+  }
 }
 
-async function getProductListProducts() {
+async function getProductListProducts(options = {}) {
+  const forceRefresh = options.forceRefresh === true;
+  if (!forceRefresh && Array.isArray(productListCache) && Date.now() - productListCacheAt <= PRODUCT_LIST_CACHE_TTL) {
+    return cloneProducts(productListCache);
+  }
+  if (!forceRefresh && productListRequest) return cloneProducts(await productListRequest);
+
   // 列表必须经云函数在服务端做字段投影和分页。
   // 禁止客户端 where({}) 扫描整个 products 集合，否则大表会在 SDK 层超时。
-  return dataAccessService.fetchAll(PRODUCTS_COLLECTION, {
+  const generation = productListGeneration;
+  const request = dataAccessService.fetchAll(PRODUCTS_COLLECTION, {
     orderByField: "",
     orderByDirection: "desc",
     fields: PRODUCT_LIST_FIELDS,
     forceRefresh: true
+  });
+  if (!forceRefresh) productListRequest = request;
+  try {
+    const items = await request;
+    if (generation === productListGeneration) {
+      productListCache = cloneProducts(items);
+      productListCacheAt = Date.now();
+    }
+    return items;
+  } finally {
+    if (productListRequest === request) productListRequest = null;
+  }
+}
+
+function projectIpSummaryProducts(items) {
+  return (Array.isArray(items) ? items : []).map((item) => ({
+    ip: item.ip,
+    role: item.role,
+    status: item.status,
+    totalQuantity: item.totalQuantity,
+    soldCount: item.soldCount,
+    settledCount: item.settledCount
+  }));
+}
+
+// IP summaries don't need images, sales history, or purchase records. Reuse
+// the homepage/list cache when it is warm; otherwise fetch only these fields.
+async function getIpSummaryProducts(options = {}) {
+  const forceRefresh = options.forceRefresh === true;
+  if (forceRefresh) invalidateIpSummaryCache();
+  if (!forceRefresh && Array.isArray(ipSummaryCache) && Date.now() - ipSummaryCacheAt <= IP_SUMMARY_CACHE_TTL) {
+    return cloneProducts(ipSummaryCache);
+  }
+
+  const hasFreshFullList = Array.isArray(fullListCache)
+    && Date.now() - fullListCacheAt <= FULL_LIST_CACHE_TTL;
+  const hasFreshProductList = Array.isArray(productListCache)
+    && Date.now() - productListCacheAt <= PRODUCT_LIST_CACHE_TTL;
+  if (!forceRefresh && (hasFreshFullList || hasFreshProductList)) {
+    const source = hasFreshFullList ? fullListCache : productListCache;
+    ipSummaryCache = projectIpSummaryProducts(source);
+    ipSummaryCacheAt = Date.now();
+    return cloneProducts(ipSummaryCache);
+  }
+  if (!forceRefresh && ipSummaryRequest) return cloneProducts(await ipSummaryRequest);
+
+  const generation = ipSummaryGeneration;
+  const request = dataAccessService.fetchAll(PRODUCTS_COLLECTION, {
+    orderByField: "",
+    pageSize: 100,
+    fields: IP_SUMMARY_FIELDS
+  }).then(projectIpSummaryProducts);
+  if (!forceRefresh) ipSummaryRequest = request;
+  try {
+    const items = await request;
+    if (generation === ipSummaryGeneration) {
+      ipSummaryCache = cloneProducts(items);
+      ipSummaryCacheAt = Date.now();
+    }
+    return items;
+  } finally {
+    if (ipSummaryRequest === request) ipSummaryRequest = null;
+  }
+}
+
+// Statistics need sales history and a cover image, but not purchase records,
+// external links, remarks, or other detail-page-only fields.
+async function getStatsProducts() {
+  return dataAccessService.fetchAll(PRODUCTS_COLLECTION, {
+    // 云函数会按实际字节数截断每页，客户端可以用较大的请求上限
+    // 减少大量小分页造成的网络往返。
+    pageSize: 100,
+    fields: {
+      _id: true,
+      id: true,
+      ownerUserId: true,
+      owner: true,
+      userNickname: true,
+      userAvatar: true,
+      ip: true,
+      ipName: true,
+      role: true,
+      series: true,
+      type: true,
+      customType: true,
+      price: true,
+      status: true,
+      totalQuantity: true,
+      soldCount: true,
+      settledCount: true,
+      soldBatches: true,
+      images: true,
+      image: true,
+      imageUrl: true,
+      coverImage: true,
+      createdAt: true,
+      updatedAt: true
+    }
   });
 }
 
@@ -104,10 +257,45 @@ async function getProductCoverByDocId(docId) {
   const items = await dataAccessService.fetchAll(PRODUCTS_COLLECTION, {
     where: { _id: normalizedDocId },
     limit: 1,
-    fields: { _id: true, images: true }
+    fields: {
+      _id: true,
+      images: true,
+      coverImage: true,
+      image: true,
+      imageUrl: true
+    }
   });
-  const images = items[0] && items[0].images;
-  return Array.isArray(images) ? String(images[0] || "") : String(images || "");
+  const product = items[0] || {};
+  const images = product.images;
+  return Array.isArray(images)
+    ? String(images[0] || product.coverImage || product.image || product.imageUrl || "")
+    : String(images || product.coverImage || product.image || product.imageUrl || "");
+}
+
+async function getProductCoversByDocIds(docIds) {
+  const normalizedDocIds = Array.isArray(docIds)
+    ? [...new Set(docIds.map((item) => String(item || "").trim()).filter(Boolean))]
+    : [];
+  if (!normalizedDocIds.length) return new Map();
+
+  const products = await dataAccessService.fetchAll(PRODUCTS_COLLECTION, {
+    where: { _id: normalizedDocIds },
+    limit: normalizedDocIds.length,
+    fields: {
+      _id: true,
+      images: true,
+      coverImage: true,
+      image: true,
+      imageUrl: true
+    }
+  });
+  return new Map((products || []).map((product) => {
+    const images = product.images;
+    const cover = Array.isArray(images)
+      ? images[0] || product.coverImage || product.image || product.imageUrl || ""
+      : images || product.coverImage || product.image || product.imageUrl || "";
+    return [String(product._id || ""), String(cover || "")];
+  }));
 }
 
 async function getAllProducts(options = {}) {
@@ -154,6 +342,24 @@ async function getAllProducts(options = {}) {
       fullListRequest = null;
     }
   }
+}
+
+async function getHomeProducts() {
+  const [summaryPage, latestPage] = await Promise.all([
+    dataAccessService.fetchPage(PRODUCTS_COLLECTION, { pageSize: 100, fields: IP_SUMMARY_FIELDS }),
+    dataAccessService.fetchPage(PRODUCTS_COLLECTION, {
+      pageSize: 100,
+      orderByField: "updatedAt",
+      orderByDirection: "desc",
+      fields: {
+        _id: true, id: true, title: true, role: true, series: true, ip: true,
+        type: true, customType: true, price: true, quality: true, status: true,
+        totalQuantity: true, soldCount: true, settledCount: true, images: true,
+        image: true, imageUrl: true, coverImage: true, createdAt: true, updatedAt: true
+      }
+    })
+  ]);
+  return { summaries: summaryPage.items, products: latestPage.items };
 }
 
 async function getProductsByIds(ids, options = {}) {
@@ -677,7 +883,11 @@ module.exports = {
   createProduct,
   deleteProducts,
   getAllProducts,
+  getHomeProducts,
+  getIpSummaryProducts,
   getProductListProducts,
+  getProductCoversByDocIds,
+  getStatsProducts,
   getProductCoverByDocId,
   getProductById,
   getProductsByIds,

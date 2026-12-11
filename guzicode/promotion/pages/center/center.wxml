@@ -1,0 +1,51 @@
+<view class="promo-shell">
+  <image class="promo-page-bg" src="/promotion/assets/dreamy-cloud-bg.png" mode="aspectFill" />
+  <view class="custom-nav" style="height: {{contentPaddingTop}}px;">
+    <view class="custom-nav-status" style="height: {{statusBarHeight}}px;"></view>
+    <view class="custom-nav-title-box" style="height: {{navBarHeight}}px;"><view class="custom-nav-title">推广中心</view></view>
+  </view>
+
+  <scroll-view scroll-y="true" class="promo-page" style="padding-top: {{contentPaddingTop}}px;">
+    <view class="promo-hero">
+      <image class="promo-hero-image" src="/promotion/assets/cut-v2/center-hero-art.png" mode="aspectFit" />
+      <view class="promo-hero-shade"></view>
+      <view class="promo-hero-copy">
+        <view class="promo-brand">谷物手账</view>
+        <view class="promo-brand-sub">记录每一份热爱</view>
+        <view class="promo-brand-chip">生成谷子分享图 · 让更多同好看到 <text>→</text></view>
+      </view>
+    </view>
+
+    <view class="promo-card promo-card--goods" bindtap="openGoodsPoster" hover-class="promo-card--pressed">
+      <view class="promo-card-copy">
+        <view class="promo-card-title">商品推广图 <text class="promo-star">☆</text></view>
+        <view class="promo-card-subtitle">按角色 / IP 生成在售谷子分享图</view>
+        <view class="promo-card-note">自动汇总商品、去重展示<br/>价格不同则显示最高价</view>
+        <view class="promo-card-button">去生成 <text>→</text></view>
+      </view>
+      <image class="promo-card-art" src="/promotion/assets/cut-v2/goods-card-art-transparent.png" mode="aspectFit" />
+      <view class="promo-card-spark promo-card-spark--one">✦</view>
+      <view class="promo-card-spark promo-card-spark--two">☆</view>
+    </view>
+
+    <view class="promo-card promo-card--report" bindtap="openMonthReport" hover-class="promo-card--pressed">
+      <view class="promo-card-copy">
+        <view class="promo-card-title">经营月报 <text class="promo-bars">▥</text></view>
+        <view class="promo-card-subtitle">生成本月经营数据分享图</view>
+        <view class="promo-card-note">一键汇总销量、成交额等月度数据<br/>让经营成果被更多同好看见</view>
+        <view class="promo-card-button">去生成 <text>→</text></view>
+      </view>
+      <view class="promo-report-art">
+        <image src="/promotion/assets/cut-v2/report-card-art-transparent.png" mode="aspectFit" />
+      </view>
+    </view>
+  </scroll-view>
+
+  <view class="bottom-nav">
+    <view class="nav-item" bindtap="goStats"><view class="nav-icon"><image class="nav-icon-image" src="/assets/nav-icons/stat.svg" mode="aspectFit" /></view><view class="nav-label">统计</view></view>
+    <view class="nav-item" bindtap="goGoods"><view class="nav-icon"><image class="nav-icon-image" src="/assets/nav-icons/product.svg" mode="aspectFit" /></view><view class="nav-label">商品</view></view>
+    <view class="nav-item nav-item--active" bindtap="goPromotion"><view class="nav-icon"><image class="nav-icon-image" src="/assets/nav-icons/promotion-active.svg" mode="aspectFit" /></view><view class="nav-label">推广</view></view>
+    <view class="nav-item" bindtap="goUsers"><view class="nav-icon"><image class="nav-icon-image" src="/assets/nav-icons/user.svg" mode="aspectFit" /></view><view class="nav-label">用户</view></view>
+    <view class="nav-item" bindtap="goSettings"><view class="nav-icon"><image class="nav-icon-image" src="/assets/nav-icons/setting.svg" mode="aspectFit" /></view><view class="nav-label">设置</view></view>
+  </view>
+</view>

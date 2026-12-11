@@ -1,0 +1,40 @@
+<view class="u-page u-page--tabbar market-page">
+  <view class="u-content">
+    <view class="search-shell" catchtap="goSearch">
+      <view class="search-bar"><text class="search-icon">⌕</text><text class="search-placeholder">搜索 IP / 角色 / 系列名</text></view>
+    </view>
+    <view wx:if="{{loading}}" class="state-card u-card"><view class="state-title">正在加载商品…</view></view>
+    <view wx:elif="{{loadError}}" class="state-card u-card">
+      <view class="state-title">商品加载失败</view>
+      <view style="margin-top:16rpx;color:#71809a;font-size:25rpx;line-height:1.5;word-break:break-all">{{loadError}}</view>
+      <button style="width:240rpx;height:72rpx;margin:24rpx auto 0;border:0;border-radius:18rpx;background:#6d69d8;color:#fff;font-size:26rpx;line-height:72rpx" bindtap="retryLoadProducts">重新加载</button>
+    </view>
+    <block wx:elif="{{!ipSummaries.length}}">
+      <view class="state-card u-card"><view class="state-title">暂无可浏览 IP</view></view>
+    </block>
+    <block wx:else>
+      <view class="ip-shortcuts">
+        <view class="ip-shortcut" wx:for="{{shortcutIps}}" wx:key="ip" data-ip="{{item.ip}}" bindtap="openIp">
+          <view class="shortcut-cover shortcut-cover--{{item.tone}}">{{item.initials}}</view><text>{{item.ip}}</text>
+        </view>
+        <view class="ip-shortcut" bindtap="openAllIps"><view class="shortcut-cover shortcut-cover--all">☷</view><text>全部</text></view>
+      </view>
+      <view class="section-title">今日上新</view>
+      <view class="today-columns">
+        <view class="today-column">
+          <view class="today-card u-card" wx:for="{{leftProducts}}" wx:key="id" data-id="{{item.id}}" bindtap="openProduct">
+            <image wx:if="{{item.picture}}" src="{{item.picture}}" mode="aspectFill"/><view wx:else class="today-fallback">{{item.roleInitial || item.ipInitial}}</view>
+            <view class="today-title">{{item.displayTitle}}</view><view class="today-meta"><text>{{item.priceText}}</text><text>数量 {{item.remainingCount}}</text></view>
+          </view>
+        </view>
+        <view class="today-column">
+          <view class="today-card u-card {{index === 0 ? 'today-card--stagger-lead' : ''}}" wx:for="{{rightProducts}}" wx:key="id" data-id="{{item.id}}" bindtap="openProduct">
+            <image wx:if="{{item.picture}}" src="{{item.picture}}" mode="aspectFill"/><view wx:else class="today-fallback">{{item.roleInitial || item.ipInitial}}</view>
+            <view class="today-title">{{item.displayTitle}}</view><view class="today-meta"><text>{{item.priceText}}</text><text>数量 {{item.remainingCount}}</text></view>
+          </view>
+        </view>
+      </view>
+    </block>
+  </view>
+  <view wx:if="{{showBackToTop}}" class="back-to-top" aria-role="button" aria-label="回到顶部" catchtap="scrollToTop"><view class="back-to-top-arrow"></view><text>顶部</text></view>
+</view>

@@ -22,8 +22,8 @@ function normalizeSoldBatches(product) {
   const normalized = Array.isArray(product && product.soldBatches)
     ? product.soldBatches
         .map((batch) => ({
-          qty: Math.max(0, Number(batch && batch.qty || 0)),
-          settledQty: Math.max(0, Number(batch && batch.settledQty || 0)),
+          qty: Math.max(0, Number(batch && (batch.qty ?? batch.quantity ?? batch.soldQty) || 0)),
+          settledQty: Math.max(0, Number(batch && (batch.settledQty ?? batch.settledQuantity) || 0)),
           price: Math.max(0, Number(batch && (batch.price != null ? batch.price : product && product.price) || 0)),
           saleAmount: Math.max(0, Number(batch && (batch.saleAmount != null ? batch.saleAmount : batch.price) || 0)),
           rateFraction: normalizeRateFraction(batch && (batch.rateFraction ?? batch.rate)),

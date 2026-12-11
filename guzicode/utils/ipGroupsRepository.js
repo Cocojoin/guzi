@@ -1,9 +1,17 @@
 const { buildProductCard } = require("./productPresentation");
 const dataAccessService = require("./dataAccessService");
+const productsRepository = require("./productsRepository");
 
 const PRODUCTS_COLLECTION = "products";
 const IP_GROUPS_COLLECTION = "ip_groups";
 const STORAGE_KEY = "adminIpGroupsLocal";
+let ipGroupsCache = null;
+let ipGroupsCacheAt = 0;
+
+function invalidateIpGroupsCache() {
+  ipGroupsCache = null;
+  ipGroupsCacheAt = 0;
+}
 
 function normalizeIpName(value) {
   return String(value || "").trim();
@@ -43,10 +51,7 @@ function saveLocalGroups(groups) {
 }
 
 async function fetchAllProducts() {
-  return dataAccessService.fetchAll(PRODUCTS_COLLECTION, {
-    orderByField: "updatedAt",
-    orderByDirection: "desc"
-  });
+  return productsRepository.getAllProducts();
 }
 
 async function fetchCloudGroups() {
@@ -141,6 +146,7 @@ async function retainIpGroupNames(names) {
   const groups = [...existingMap.values()].sort((left, right) => left.name.localeCompare(right.name, "zh-Hans-CN"));
   if (changed) {
     saveLocalGroups(groups);
+    invalidateIpGroupsCache();
   }
   return groups;
 }
@@ -203,10 +209,14 @@ function sortGroupList(groups) {
 }
 
 async function listIpGroups() {
-  const products = await fetchAllProducts();
+  if (ipGroupsCache && Date.now() - ipGroupsCacheAt < 15000) {
+    return ipGroupsCache.map((item) => ({ ...item }));
+  }
+  // 下拉选项只需要 IP、角色和库存统计，不要读取商品图片及详情字段。
+  const products = await productsRepository.getIpSummaryProducts();
   const groupMap = await buildGroupMap(products);
 
-  return sortGroupList([...groupMap.values()]).map((item, index) => ({
+  const groups = sortGroupList([...groupMap.values()]).map((item, index) => ({
     name: item.name,
     goodsCount: item.goodsCount,
     onSaleCount: item.onSaleCount,
@@ -216,6 +226,9 @@ async function listIpGroups() {
     tone: getTone(index),
     empty: item.goodsCount === 0
   }));
+  ipGroupsCache = groups;
+  ipGroupsCacheAt = Date.now();
+  return groups.map((item) => ({ ...item }));
 }
 
 async function listSelectableIpGroups() {
@@ -259,7 +272,28 @@ async function deleteIpGroup(name) {
   const remained = groups.filter((item) => item.name !== normalized);
   saveLocalGroups(remained);
   await removeCloudGroup(normalized);
+  invalidateIpGroupsCache();
   return true;
+}
+
+async function renameIpGroup(name, nextName) {
+  const currentName = normalizeIpName(name);
+  const normalizedNextName = normalizeIpName(nextName);
+  if (!currentName || !normalizedNextName) throw new Error("请输入 IP 名称");
+  if (currentName === normalizedNextName) return normalizedNextName;
+  const groups = await listIpGroups();
+  if (groups.some((item) => item.name === normalizedNextName)) throw new Error("IP 已存在，请使用其他名称");
+  const products = await fetchAllProducts();
+  const matched = products.filter((item) => normalizeIpName(item.ip) === currentName);
+  const now = new Date().toISOString();
+  await Promise.all(matched.map((item) => dataAccessService.updateDocById(PRODUCTS_COLLECTION, item._id, { ip: normalizedNextName, updatedAt: now })));
+  const groupsBefore = await listManualGroups();
+  saveLocalGroups(groupsBefore.map((item) => item.name === currentName ? { ...item, name: normalizedNextName, updatedAt: now } : item));
+  await removeCloudGroup(currentName);
+  await retainIpGroupNames([normalizedNextName]);
+  invalidateIpGroupsCache();
+  productsRepository.invalidateFullListCache();
+  return normalizedNextName;
 }
 
 async function getIpGroupDetail(name) {
@@ -312,6 +346,9 @@ async function updateProductIpByIds(ids, ipName) {
       updatedAt: now
     });
   }));
+
+  productsRepository.invalidateFullListCache();
+  invalidateIpGroupsCache();
 
   return matched;
 }
@@ -369,5 +406,6 @@ module.exports = {
   listSelectableIpGroups,
   normalizeIpName,
   removeProductsFromIp,
+  renameIpGroup,
   retainIpGroupNames
 };

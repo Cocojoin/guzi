@@ -1,4 +1,5 @@
 const { buildShareAppMessage, buildShareTimeline, enableShareMenus } = require("./utils/share");
+const runtimeConfig = require("./utils/runtimeConfig");
 
 const originalPage = Page;
 
@@ -48,6 +49,10 @@ Page = function registerPage(pageOptions = {}) {
 
 App({
   onLaunch() {
+    if (runtimeConfig.mode === "local") {
+      console.warn("当前运行在本地测试模式，不会连接线上云环境");
+      return;
+    }
     if (!wx.cloud) {
       console.error("当前基础库不支持云开发，请升级微信开发者工具或基础库");
       return;

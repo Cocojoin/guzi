@@ -47,3 +47,4 @@ build/
 # Excel files (if you don't want to commit large files)
 # *.xlsx
 # *.xls
+guzicode/server/local-data/
